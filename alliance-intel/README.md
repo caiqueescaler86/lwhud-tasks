@@ -53,9 +53,35 @@ Testes locais offline: `cd alliance-intel && python -m unittest test_alliance_li
 A conexao real e o SQL precisam ser validados no projeto de destino;
 este repositorio nao executa migrations automaticamente.
 
+## Painel Alliance Intel (Streamlit)
+
+A partir do snapshot NWG/1512 ja usado pela tela de IA, o site oferece
+cinco abas: Visao geral, Membros, Rankings, Comparacoes e IA.
+
+- Visao geral: total de perfis observados, soma de poder e kills observados,
+  cobertura dos campos e graficos por cargo/profissao.
+- Membros: pesquisa, filtros de cargo/profissao, dados numericos ordenaveis,
+  e download de CSV UTF-8 sem UID e com protecao contra formulas.
+- Rankings: posicoes calculadas somente entre perfis observados, por poder,
+  kills, poder de herois, tropas, nivel de profissao, HQ e score Arena.
+  Nao confundir com rankings oficiais do jogo.
+- Comparacoes: entre cargos (R1 a R5) ou profissoes da NWG. A comparacao
+  entre aliancas diferentes ainda depende de fonte especifica e autorizacao
+  para outras aliancas. Nenhuma metrica rival e simulada.
+- IA: funcionalidade antiga preservada, somente a pergunta vai ao Groq.
+
+Todas as abas reutilizam o mesmo cache Supabase de 30 minutos,
+sem novas consultas ou SQL; suporte PT/EN/ZH/TR. Quando a origem e
+'profiles/identities', os valores podem incluir ex-membros. Todas as somas
+e medias estao claramente rotuladas como observadas, nunca oficiais.
+
+Teste de regressao offline:
+  cd alliance-intel
+  python -m unittest test_alliance_dashboard -v
+
 ## Interface
-- Tela principal: chat IA.
-- Aba Jogadores: busca, filtro por cargo e colunas essenciais.
+- Tela principal: painel NWG com visao geral, membros, rankings, comparacoes e IA.
+- Aba Membros: busca, filtros e exportacao sem UID.
 - Seletor de idioma: PT / EN / ZH simplificado / TR.
 - 6 equipes equilibradas por poder podem ser geradas mesmo sem Groq.
 - O admin pode clicar em **Testar Groq** dentro de **CSV** para ver o codigo de erro.

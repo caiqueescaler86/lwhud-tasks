@@ -21,6 +21,10 @@ from i18n import LANGUAGES, field_title, t
 from ds_web import show_ds_intel
 from ds_web_i18n import ui as ds_ui
 from alliance_live import AllianceReadError, normalize_members, reader as alliance_reader
+from alliance_dashboard import (
+    label as dashboard_label, show_overview, show_members, show_rankings,
+    show_comparison,
+)
 
 st.set_page_config(
     page_title="Alliance Intel", page_icon="🛡️",
@@ -301,6 +305,7 @@ with admin_column:
             st.rerun()
 
 rows, meta = shared.snapshot()
+snapshot_source = "csv"
 if st.session_state.get("upload_notice"):
     count, duplicates = st.session_state.pop("upload_notice")
     st.success(t(language, "upload_success", players=count, duplicates=duplicates))
@@ -315,6 +320,7 @@ if live_dsn:
         live_rows = normalize_members(live_snapshot)
         if live_rows:
             rows = live_rows
+            snapshot_source = live_snapshot["source"]
             observed = str(live_snapshot.get("snapshot_at") or "—")[:45]
             st.caption(t(language, "alliance_live_source",
                          count=len(rows), observed=observed))
@@ -335,7 +341,23 @@ if not rows:
     st.stop()
 
 st.caption(t(language, "player_count_short", count=len(rows)))
-ai_tab, players_tab = st.tabs([t(language, "ai_tab"), t(language, "members_tab")])
+overview_tab, members_tab, rankings_tab, compare_tab, ai_tab = st.tabs([
+    dashboard_label(language, "overview"),
+    dashboard_label(language, "members"),
+    dashboard_label(language, "rankings"),
+    dashboard_label(language, "compare"),
+    dashboard_label(language, "ai"),
+])
+
+# Every panel uses the already-loaded snapshot. No new database requests.
+with overview_tab:
+    show_overview(st, rows, language, snapshot_source)
+
+with rankings_tab:
+    show_rankings(st, rows, language)
+
+with compare_tab:
+    show_comparison(st, rows, language)
 
 with ai_tab:
     if "history" not in st.session_state:
@@ -396,44 +418,5 @@ with ai_tab:
         st.session_state.history = st.session_state.history[-8:]
         st.rerun()
 
-with players_tab:
-    search_col, role_col, profession_col = st.columns([3, 1, 1])
-    with search_col:
-        query = st.text_input(t(language, "player_search"), key="member_filter")
-    with role_col:
-        roles = sorted({row["Cargo"] for row in rows if row.get("Cargo")})
-        selected_role = st.selectbox(
-            t(language, "role"), [""] + roles, key="member_role",
-            format_func=lambda v: t(language, "all") if not v else v,
-        )
-    with profession_col:
-        professions = sorted({row["Profissão (código)"] for row in rows
-                              if row.get("Profissão (código)")})
-        selected_profession = st.selectbox(
-            field_title(language, "Profissão (código)"), [""] + professions,
-            key="member_career_type",
-            format_func=lambda v: t(language, "all") if not v else career_label(v, language),
-        )
-    subset = [
-        r for r in rows if (not query or norm(query) in norm(r["Jogador"]))
-        and (not selected_role or r["Cargo"] == selected_role)
-        and (not selected_profession or r["Profissão (código)"] == selected_profession)
-    ]
-    columns = ("Jogador", "Cargo", "Profissão (código)", "Nível profissão",
-               "Total Power", "Kills", "HQ", "Hero Total Power", "Poder tropa")
-    displayed_rows = []
-    for row in subset:
-        item = {name: row.get(name, "") for name in columns}
-        item["Profissão (código)"] = career_label(item["Profissão (código)"], language)
-        level = str(item["Nível profissão"]).strip()
-        item["Nível profissão"] = int(level) if level.isdecimal() else None
-        displayed_rows.append(item)
-    configs = {name: st.column_config.TextColumn(field_title(language, name))
-               for name in columns if name != "Nível profissão"}
-    configs["Nível profissão"] = st.column_config.NumberColumn(
-        field_title(language, "Nível profissão"), format="%d",
-    )
-    st.dataframe(
-        displayed_rows, column_config=configs,
-        use_container_width=True, hide_index=True, height=540,
-    )
+with members_tab:
+    show_members(st, rows, language)
