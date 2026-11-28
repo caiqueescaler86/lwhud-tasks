@@ -2,7 +2,8 @@
 -- Run in the SAME Supabase project used by DS_DATABASE_URL.
 -- No new tables, no cron, no writes, no public REST access and no secrets here.
 -- The existing lw_ds_streamlit_reader gets EXECUTE on this fixed-scope function only.
--- The function never returns UIDs, raw source payloads, credentials or other alliances.
+-- Returns no UIDs, raw source payloads or credentials.
+-- Other alliances: sanitized aggregate ranking data for server 1512 only.
 BEGIN;
 DO $checks$
 BEGIN
@@ -135,6 +136,74 @@ WITH
     WHERE nullif(coalesce(nullif(h.roster ->> 'name',''),
                               h.details ->> 'name'),'') IS NOT NULL
   ),
+  -- Only observed alliance statistics on server 1512 (7-day window).
+  -- A bounded raw slice plus the persisted current-state projection.
+  c_history AS MATERIALIZED (
+    SELECT id, observed_at, entity_uid, kind, payload
+    FROM public.lw_intel_observations
+    WHERE kind IN ('alliance', 'alliance_rank')
+      AND observed_at >= now() - interval '7 days'
+      AND payload ->> 'server_id' = '1512'
+    ORDER BY observed_at DESC, id DESC LIMIT 600
+  ),
+  c_current AS MATERIALIZED (
+    SELECT id, observed_at, entity_uid, kind, payload
+    FROM public.lw_hud_current_records
+    WHERE kind IN ('alliance', 'alliance_rank')
+      AND observed_at >= now() - interval '7 days'
+      AND payload ->> 'server_id' = '1512'
+    ORDER BY observed_at DESC, id DESC LIMIT 600
+  ),
+  c_distinct AS (
+    SELECT DISTINCT ON (id) id, observed_at, entity_uid, kind, payload
+    FROM (SELECT * FROM c_history UNION ALL SELECT * FROM c_current) r
+    ORDER BY id, observed_at DESC
+  ),
+  c_values AS (
+    SELECT
+      coalesce(nullif(payload ->> 'alliance_id',''),
+               nullif(entity_uid,'')) AS aid,
+      observed_at, id,
+      left(btrim(coalesce(nullif(payload ->> 'abbr',''),
+                          nullif(payload ->> 'alliance_tag',''),'')),24) AS tag,
+      left(btrim(coalesce(nullif(payload ->> 'name',''),
+                          nullif(payload ->> 'alliance_name',''),'')),80) AS name,
+      CASE WHEN kind='alliance' AND (payload->>'current_power') ~ '^[0-9]{1,18}$'
+           THEN (payload->>'current_power')::bigint END AS power,
+      CASE WHEN kind='alliance' AND (payload->>'kills') ~ '^[0-9]{1,18}$'
+           THEN (payload->>'kills')::bigint END AS kills,
+      CASE WHEN kind='alliance' AND (payload->>'member_count') ~ '^[0-9]{1,4}$'
+           THEN (payload->>'member_count')::integer END AS member_count,
+      CASE WHEN kind='alliance_rank' AND payload->>'ranking_key'='alliance_power'
+                 AND (payload->>'rank_position') ~ '^[0-9]{1,5}$'
+           THEN (payload->>'rank_position')::integer END AS rank_power
+    FROM c_distinct
+  ),
+  c_grouped AS (
+    SELECT aid,
+      (array_agg(tag ORDER BY observed_at DESC,id DESC) FILTER(WHERE tag<>''))[1] AS tag,
+      (array_agg(name ORDER BY observed_at DESC,id DESC) FILTER(WHERE name<>''))[1] AS name,
+      (array_agg(power ORDER BY observed_at DESC,id DESC) FILTER(WHERE power IS NOT NULL))[1] AS power,
+      (array_agg(kills ORDER BY observed_at DESC,id DESC) FILTER(WHERE kills IS NOT NULL))[1] AS kills,
+      (array_agg(member_count ORDER BY observed_at DESC,id DESC) FILTER(WHERE member_count IS NOT NULL))[1] AS member_count,
+      (array_agg(rank_power ORDER BY observed_at DESC,id DESC) FILTER(WHERE rank_power IS NOT NULL))[1] AS rank_power,
+      max(observed_at) AS observed_at
+    FROM c_values WHERE aid IS NOT NULL GROUP BY aid
+  ),
+  c_output AS (
+    SELECT coalesce(jsonb_agg(jsonb_build_object(
+      'tag',tag,'name',name,'server',1512,
+      'power',power,'kills',kills,'member_count',member_count,
+      'rank_power',rank_power,'observed_at',observed_at::text
+    ) ORDER BY power DESC NULLS LAST,observed_at DESC),'[]'::jsonb) AS alliances
+    FROM (
+      SELECT tag,name,power,kills,member_count,rank_power,observed_at
+      FROM c_grouped
+      WHERE coalesce(tag,'')<>'' OR coalesce(name,'')<>''
+      ORDER BY power DESC NULLS LAST,observed_at DESC
+      LIMIT 80
+    ) bounded
+  ),
   output AS (
     SELECT jsonb_build_object(
       'source', CASE WHEN EXISTS(SELECT 1 FROM latest_capture)
@@ -143,13 +212,18 @@ WITH
         (SELECT captured_at::text FROM latest_capture),
         (SELECT max(tag_seen)::text FROM nwg_profiles), ''),
       'alliance', 'NWG', 'server', 1512,
+      'comparison_window_days', 7,
+      'alliances', (SELECT alliances FROM c_output),
       'players', coalesce(jsonb_agg(player ORDER BY player ->> 'Jogador'), '[]'::jsonb)
     ) AS doc
     FROM display_rows
   )
-SELECT CASE WHEN octet_length(doc::text) <= 131072 THEN doc
-            ELSE jsonb_build_object('source','identities','snapshot_at','',
-                                    'alliance','NWG','server',1512,'players','[]'::jsonb)
+SELECT CASE
+         WHEN octet_length(doc::text) <= 131072 THEN doc
+         WHEN octet_length(jsonb_set(doc, '{alliances}', '[]'::jsonb)::text) <= 131072
+           THEN jsonb_set(doc, '{alliances}', '[]'::jsonb)
+         ELSE jsonb_build_object('source','identities','snapshot_at','',
+                                 'alliance','NWG','server',1512,'players','[]'::jsonb)
        END FROM output;
 $function$;
 
@@ -159,6 +233,9 @@ GRANT EXECUTE ON FUNCTION lw_ds_private.nwg_alliance_snapshot()
   TO lw_ds_streamlit_reader;
 COMMIT;
 
--- Validate in SQL Editor without exposing the UID list:
+-- Validate in SQL Editor without revealing UIDs:
 -- SELECT jsonb_array_length(lw_ds_private.nwg_alliance_snapshot()->'players') AS jogadores,
 --        lw_ds_private.nwg_alliance_snapshot()->>'source' AS origem;
+
+-- One evaluation: WITH d AS (SELECT lw_ds_private.nwg_alliance_snapshot() AS v)
+-- SELECT jsonb_array_length(v->'players'), jsonb_array_length(v->'alliances') FROM d;

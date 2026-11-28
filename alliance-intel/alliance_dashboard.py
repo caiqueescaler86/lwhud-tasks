@@ -30,6 +30,21 @@ MEMBER_COLUMNS = (NAME, ROLE, CAREER, LEVEL, POWER, KILLS, HQ, HERO, TROOPS, STA
 
 LABELS = {
     'pt': {
+        'rival_comparison': "Comparação entre alianças · servidor 1512",
+        'activate_comparison': "A comparação entre alianças ainda precisa da atualização do SQL no Supabase. Reexecute alliance_reader_setup.sql; a NWG e o restante do site continuam funcionando.",
+        'no_recent_alliances': "Não há pelo menos duas alianças com capturas disponíveis nos últimos 7 dias. Abra o ranking de alianças no jogo com o coletor do HUD ativo.",
+        'rival_data_warning': "Valores realmente capturados nos últimos 7 dias, não em tempo real. Campos sem captura ficam vazios; a hora pode diferir entre alianças.",
+        'alliance_power': "Poder da aliança",
+        'alliance_kills': "Abates da aliança",
+        'alliance_member_count': "Membros informados",
+        'alliance_rank_power': "Rank oficial por poder",
+        'comparison_observed': "Últimas capturas — {left} (A) / {right} (B) · UTC",
+        'comparison_metric': "Métrica",
+        'comparison_advantage': "Vantagem",
+        'comparison_chart_metric': "Comparar visualmente",
+        'comparison_missing_metrics': "Não há nenhuma métrica numérica disponível para as duas alianças.",
+        'internal_comparison': "Comparar cargos e profissões da NWG (análise interna)",
+        'tie': "Empate",
         'overview': 'Vis\u00e3o geral', 'members': 'Membros', 'rankings': 'Rankings',
         'compare': 'Compara\u00e7\u00f5es', 'ai': 'IA', 'players': 'Jogadores observados',
         'power': 'Poder somado (observado)', 'kills': 'Abates somados (observados)',
@@ -51,6 +66,21 @@ LABELS = {
         'no_rows': 'Nenhum jogador corresponde aos filtros.', 'visible': '{visible} de {total} jogadores',
     },
     'en': {
+        'rival_comparison': "Alliance comparison · server 1512",
+        'activate_comparison': "Cross-alliance comparison requires the updated Supabase SQL. Re-run alliance_reader_setup.sql; the NWG panels remain available.",
+        'no_recent_alliances': "Fewer than two alliances have observations in the last 7 days. Open the alliance rankings in the game with the HUD collector running.",
+        'rival_data_warning': "Observed values from the last 7 days, not live. Missing metrics stay blank; capture times can differ.",
+        'alliance_power': "Alliance power",
+        'alliance_kills': "Alliance kills",
+        'alliance_member_count': "Reported members",
+        'alliance_rank_power': "Official power rank",
+        'comparison_observed': "Last observations — {left} (A) / {right} (B) · UTC",
+        'comparison_metric': "Metric",
+        'comparison_advantage': "Higher-ranked side",
+        'comparison_chart_metric': "Visual comparison",
+        'comparison_missing_metrics': "No numeric metric available for both alliances.",
+        'internal_comparison': "Compare NWG ranks and professions (internal)",
+        'tie': "Tie",
         'overview': 'Overview', 'members': 'Members', 'rankings': 'Rankings',
         'compare': 'Comparisons', 'ai': 'AI', 'players': 'Observed players',
         'power': 'Observed combined power', 'kills': 'Observed combined kills',
@@ -71,6 +101,21 @@ LABELS = {
         'no_rows': 'No players match these filters.', 'visible': '{visible} of {total} players',
     },
     'zh': {
+        'rival_comparison': "联盟对比 · 1512 服务器",
+        'activate_comparison': "需要在 Supabase 重新执行 alliance_reader_setup.sql 才能启用跨联盟对比。NWG 数据仍可用。",
+        'no_recent_alliances': "过去 7 天记录的联盟少于两个。请在游戏中打开联盟排行榜并运行 HUD 采集。",
+        'rival_data_warning': "仅比较过去 7 天采集的数据，不是实时值；缺失数值保持空白。",
+        'alliance_power': "联盟战力",
+        'alliance_kills': "联盟击杀",
+        'alliance_member_count': "记录成员数",
+        'alliance_rank_power': "官方战力排名",
+        'comparison_observed': "最近记录 — {left} (A) / {right} (B) · UTC",
+        'comparison_metric': "指标",
+        'comparison_advantage': "领先联盟",
+        'comparison_chart_metric': "图表比较",
+        'comparison_missing_metrics': "没有双方都具备的数值指标。",
+        'internal_comparison': "NWG 内部职级和职业对比",
+        'tie': "持平",
         'overview': '\u6982\u89c8', 'members': '\u6210\u5458', 'rankings': '\u6392\u540d',
         'compare': '\u5bf9\u6bd4', 'ai': 'AI', 'players': '\u5df2\u89c2\u5bdf\u73a9\u5bb6',
         'power': '\u5df2\u89c2\u5bdf\u603b\u6218\u529b', 'kills': '\u5df2\u89c2\u5bdf\u603b\u51fb\u6740',
@@ -94,6 +139,21 @@ LABELS = {
         'no_rows': '\u6ca1\u6709\u5339\u914d\u7684\u73a9\u5bb6\u3002', 'visible': '{visible}/{total} \u540d\u73a9\u5bb6',
     },
     'tr': {
+        'rival_comparison': "İttifak karşılaştırması · sunucu 1512",
+        'activate_comparison': "İttifaklar arası karşılaştırma için Supabase üzerinde alliance_reader_setup.sql dosyasını yeniden çalıştırın. NWG verileri çalışmaya devam eder.",
+        'no_recent_alliances': "Son 7 günde en az iki ittifak kaydı yok. HUD açıkken oyunda ittifak sıralamasını açın.",
+        'rival_data_warning': "Son 7 günde kaydedilen değerler; canlı veri değil. Eksik ölçümler boş kalır.",
+        'alliance_power': "İttifak gücü",
+        'alliance_kills': "İttifak öldürmeleri",
+        'alliance_member_count': "Kayıtlı üyeler",
+        'alliance_rank_power': "Resmi güç sıralaması",
+        'comparison_observed': "Son kayıtlar — {left} (A) / {right} (B) · UTC",
+        'comparison_metric': "Metrik",
+        'comparison_advantage': "Önde olan",
+        'comparison_chart_metric': "Grafik karşılaştırması",
+        'comparison_missing_metrics': "Her iki ittifak için ortak sayısal ölçüm yok.",
+        'internal_comparison': "NWG rütbe ve meslek karşılaştırması (dahili)",
+        'tie': "Berabere",
         'overview': 'Genel bak\u0131\u015f', 'members': '\u00dcyeler', 'rankings': 'S\u0131ralamalar',
         'compare': 'Kar\u015f\u0131la\u015ft\u0131rmalar', 'ai': 'YZ', 'players': 'G\u00f6zlenen oyuncular',
         'power': 'G\u00f6zlenen toplam g\u00fc\u00e7', 'kills': 'G\u00f6zlenen toplam \u00f6ld\u00fcrme',
@@ -260,7 +320,100 @@ def show_rankings(st, rows, language):
                  hide_index=True, use_container_width=True, height=510)
 
 
-def show_comparison(st, rows, language):
+
+def alliance_title(alliance):
+    tag = str(alliance.get('tag') or '').strip()
+    name = str(alliance.get('name') or '').strip()
+    if tag and name and tag.casefold() != name.casefold():
+        return f"{tag} | {name}"
+    return tag or name or '—'
+
+
+def comparison_metrics(left, right, language):
+    """Only captured alliance-level metrics. No fabricated member-derived totals."""
+    spec = (('power', 'alliance_power'),
+            ('kills', 'alliance_kills'),
+            ('member_count', 'alliance_member_count'),
+            ('rank_power', 'alliance_rank_power'))
+    output = []
+    for field, key in spec:
+        a, b = left.get(field), right.get(field)
+        valid_a = isinstance(a, int) and not isinstance(a, bool) and a >= 0
+        valid_b = isinstance(b, int) and not isinstance(b, bool) and b >= 0
+        a, b = a if valid_a else None, b if valid_b else None
+        leader = ''
+        if a is not None and b is not None:
+            if a == b:
+                leader = label(language, 'tie')
+            elif (a < b if field == 'rank_power' else a > b):
+                leader = alliance_title(left)
+            else:
+                leader = alliance_title(right)
+        output.append({'key': field, 'metric': label(language, key),
+                       'left': a, 'right': b, 'leader': leader})
+    return output
+
+
+def show_comparison(st, rows, language, alliances=None):
+    """Cross-alliance comparison is primary; NWG subgroup comparison is optional."""
+    st.subheader(label(language, 'rival_comparison'))
+    if alliances is None:
+        st.info(label(language, 'activate_comparison'))
+    elif len(alliances) < 2:
+        st.info(label(language, 'no_recent_alliances'))
+    else:
+        st.caption(label(language, 'rival_data_warning'))
+        options = list(range(len(alliances)))
+        first_index = next((i for i, a in enumerate(alliances)
+                            if str(a.get('tag') or '').casefold() == 'nwg'), 0)
+        second_index = next(i for i in options if i != first_index)
+        left_col, right_col = st.columns(2)
+        a_idx = left_col.selectbox(
+            label(language, 'left'), options, index=first_index,
+            key='dashboard_rival_left',
+            format_func=lambda i: alliance_title(alliances[i]))
+        b_idx = right_col.selectbox(
+            label(language, 'right'), options, index=second_index,
+            key='dashboard_rival_right',
+            format_func=lambda i: alliance_title(alliances[i]))
+        if a_idx == b_idx:
+            st.warning(label(language, 'empty_compare'))
+        else:
+            left, right = alliances[a_idx], alliances[b_idx]
+            metrics = comparison_metrics(left, right, language)
+            name_a, name_b = alliance_title(left), alliance_title(right)
+            header_a, header_b = 'A · ' + name_a, 'B · ' + name_b
+            st.caption(label(language, 'comparison_observed',
+                             left=str(left.get('observed_at') or '—')[:19],
+                             right=str(right.get('observed_at') or '—')[:19]))
+            st.dataframe(
+                [{label(language, 'comparison_metric'): row['metric'],
+                  header_a: row['left'], header_b: row['right'],
+                  label(language, 'comparison_advantage'): row['leader'] or '—'}
+                 for row in metrics],
+                hide_index=True, use_container_width=True)
+            available = [row for row in metrics[:3]
+                         if row['left'] is not None and row['right'] is not None]
+            if available:
+                selected_metric = st.selectbox(
+                    label(language, 'comparison_chart_metric'),
+                    [row['key'] for row in available],
+                    key='dashboard_rival_chart_metric',
+                    format_func=lambda key: next(r['metric'] for r in available if r['key'] == key))
+                chosen = next((row for row in available
+                               if row['key'] == selected_metric), available[0])
+                st.bar_chart([
+                    {'alliance': header_a, 'value': chosen['left']},
+                    {'alliance': header_b, 'value': chosen['right']}
+                ], x='alliance', y='value')
+            else:
+                st.info(label(language, 'comparison_missing_metrics'))
+
+    with st.expander(label(language, 'internal_comparison'), expanded=False):
+        show_group_comparison(st, rows, language)
+
+
+def show_group_comparison(st, rows, language):
     from core import career_label
     st.info(label(language, 'comparison_warning'))
     dimension = st.radio(label(language, 'compare_dimension'), [ROLE, CAREER],

@@ -2,7 +2,8 @@ import csv
 import io
 import unittest
 from alliance_dashboard import (CAREER, NAME, POWER, KILLS, ROLE, LEVEL, label,
-                                grouped, members_csv, numeric, rankings, summary)
+                                grouped, members_csv, numeric, rankings, summary,
+                                comparison_metrics, alliance_title)
 
 ROWS = [
   {NAME: 'Ana', ROLE:'R4', CAREER:'Tipo 101', POWER:'100', KILLS:'30', LEVEL:'55', 'UID':'123456789012345'},
@@ -41,6 +42,29 @@ class DashboardTests(unittest.TestCase):
     def test_pt_and_locales(self):
         self.assertEqual(label('pt','overview'),'Vis\u00e3o geral')
         for code in ('pt','en','tr','zh'): self.assertTrue(label(code,'compare'))
+    def test_rival_comparison_preserves_missing_metrics(self):
+        nwg = dict(tag='NWG', name='Nightwalkers', power=1000, kills=800,
+                   member_count=100, rank_power=2)
+        rival = dict(tag='VSN', name='Rival', power=1200, kills=None,
+                     member_count=90, rank_power=1)
+        result = comparison_metrics(nwg, rival, 'pt')
+        self.assertEqual(len(result), 4)
+        self.assertEqual(result[0]['leader'], alliance_title(rival))
+        self.assertIsNone(result[1]['right'])
+        self.assertEqual(result[1]['leader'], '')
+        self.assertEqual(result[2]['leader'], alliance_title(nwg))
+        self.assertEqual(result[3]['leader'], alliance_title(rival))
+        self.assertEqual(alliance_title(nwg), 'NWG | Nightwalkers')
+
+    def test_rival_comparison_has_no_invented_winners(self):
+        a = dict(tag='A', power=None, kills=0, member_count=None)
+        b = dict(tag='B', power=None, kills=0, member_count=None)
+        comparison = comparison_metrics(a, b, 'en')
+        self.assertEqual(comparison[0]['leader'], '')
+        self.assertEqual(comparison[1]['leader'], 'Tie')
+        self.assertEqual(comparison[2]['leader'], '')
+        self.assertEqual(comparison[3]['leader'], '')
+
     def test_empty(self):
         self.assertEqual(summary([])['players'],0)
         self.assertEqual(rankings([],POWER),([],0))

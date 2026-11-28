@@ -65,13 +65,24 @@ cinco abas: Visao geral, Membros, Rankings, Comparacoes e IA.
 - Rankings: posicoes calculadas somente entre perfis observados, por poder,
   kills, poder de herois, tropas, nivel de profissao, HQ e score Arena.
   Nao confundir com rankings oficiais do jogo.
-- Comparacoes: entre cargos (R1 a R5) ou profissoes da NWG. A comparacao
-  entre aliancas diferentes ainda depende de fonte especifica e autorizacao
-  para outras aliancas. Nenhuma metrica rival e simulada.
+- Comparacoes entre aliancas do servidor 1512: selecione quaisquer duas
+  aliancas que tenham registros capturados nos ultimos 7 dias (rank.get).
+  Compare poder da alianca, abates, numero de membros informado e ranking
+  por poder quando disponiveis. Campos ausentes ficam vazios; nada inventado.
+  A comparacao interna entre cargos/profissoes NWG continua em uma secao
+  expansivel. Sem acesso a perfis ou UIDs de membros de outras aliancas.
+  Para ativar, REEXECUTE o arquivo alliance_reader_setup.sql no Supabase.
+  A funcao existente nwg_alliance_snapshot() passa a retornar tambem
+  uma lista limitada a 80 resumos de aliancas, sem criar nova credencial.
+  A tela nao adiciona nova conexao ou novo ciclo de consultas, mas a funcao
+  realiza leitura agregada adicional dentro da mesma chamada.
+  Em caso de capturas ausentes, a interface pede nova abertura do ranking
+  de aliancas no jogo.
 - IA: funcionalidade antiga preservada, somente a pergunta vai ao Groq.
 
 Todas as abas reutilizam o mesmo cache Supabase de 30 minutos,
-sem novas consultas ou SQL; suporte PT/EN/ZH/TR. Quando a origem e
+sem novas chamadas de rede ou credenciais; o SQL instalado faz uma leitura
+limitada dos agregados de outras aliancas. Suporte PT/EN/ZH/TR. Quando a origem e
 'profiles/identities', os valores podem incluir ex-membros. Todas as somas
 e medias estao claramente rotuladas como observadas, nunca oficiais.
 

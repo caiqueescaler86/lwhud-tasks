@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from alliance_live import (AllianceReader, AllianceReadError, MAX_DAILY_READS,
                            TTL_SECONDS, SQL, error_code, normalize_members,
-                           validate_snapshot)
+                           normalize_alliances, validate_snapshot)
 
 DSN = 'postgresql://lw_ds_streamlit_reader.abc:fake-password@aws-0-region.pooler.supabase.com:5432/postgres'
 SAMPLE = {
@@ -136,6 +136,52 @@ class ReaderTests(unittest.TestCase):
             validate_snapshot({'source': 'roster', 'players': [{'name': 'x'}]*201})
         with self.assertRaises(AllianceReadError):
             validate_snapshot({'source': 'all-players', 'players': []})
+
+    def test_comparison_requires_sql_upgrade_but_keeps_old_nwg_snapshot(self):
+        self.assertIsNone(normalize_alliances(SAMPLE))
+        self.assertEqual(len(self.reader.read()['players']), 2)
+
+    def test_comparison_uses_whitelisted_aggregate_fields_only(self):
+        from copy import deepcopy
+        doc = deepcopy(SAMPLE)
+        doc['alliances'] = [
+            dict(tag='NWG', name='Nightwalkers', server=1512, power=900000000,
+                 kills=70000, member_count=100, rank_power=4,
+                 observed_at='2026-11-28 12:00:00+00',
+                 uid='12345678901234567', admin_password='test'),
+            dict(tag='VSN', name='Rivals', server=1512, power=800000000,
+                 kills=None, member_count=97, rank_power=5,
+                 observed_at='2026-11-28 12:01:00+00'),
+            dict(tag='OUT', name='Wrong server', server=1513, power=1),
+        ]
+        result = normalize_alliances(doc)
+        self.assertEqual([row['tag'] for row in result], ['NWG', 'VSN'])
+        self.assertEqual(result[0]['power'], 900000000)
+        self.assertIsNone(result[1]['kills'])
+        self.assertNotIn('uid', result[0])
+        self.assertNotIn('admin_password', result[0])
+        self.assertNotIn('12345678901234567', str(result))
+
+    def test_empty_vs_missing_comparison_data(self):
+        from copy import deepcopy
+        doc = deepcopy(SAMPLE)
+        doc['alliances'] = []
+        self.assertEqual(normalize_alliances(doc), [])
+        doc['alliances'] = 'bad'
+        with self.assertRaises(AllianceReadError):
+            normalize_alliances(doc)
+
+    def test_comparison_limit_and_invalid_number_inputs(self):
+        from copy import deepcopy
+        doc = deepcopy(SAMPLE)
+        doc['alliances'] = [dict(tag='X', server=1512)] * 81
+        with self.assertRaises(AllianceReadError):
+            normalize_alliances(doc)
+        doc['alliances'] = [dict(tag='NWG', server=1512, power='not known',
+                                 rank_power=True)]
+        result = normalize_alliances(doc)
+        self.assertIsNone(result[0]['power'])
+        self.assertIsNone(result[0]['rank_power'])
 
     def test_whitelist_removes_uid_before_ui(self):
         # The real core module provides the same safe_text / FIELDS interface.

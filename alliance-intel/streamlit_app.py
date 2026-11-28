@@ -20,7 +20,8 @@ from core import (
 from i18n import LANGUAGES, field_title, t
 from ds_web import show_ds_intel
 from ds_web_i18n import ui as ds_ui
-from alliance_live import AllianceReadError, normalize_members, reader as alliance_reader
+from alliance_live import (AllianceReadError, normalize_members, normalize_alliances,
+                           reader as alliance_reader)
 from alliance_dashboard import (
     label as dashboard_label, show_overview, show_members, show_rankings,
     show_comparison,
@@ -306,6 +307,7 @@ with admin_column:
 
 rows, meta = shared.snapshot()
 snapshot_source = "csv"
+rival_alliances = None
 if st.session_state.get("upload_notice"):
     count, duplicates = st.session_state.pop("upload_notice")
     st.success(t(language, "upload_success", players=count, duplicates=duplicates))
@@ -318,6 +320,7 @@ if live_dsn:
         live = alliance_reader(live_dsn)
         live_snapshot = live.read()
         live_rows = normalize_members(live_snapshot)
+        rival_alliances = normalize_alliances(live_snapshot)
         if live_rows:
             rows = live_rows
             snapshot_source = live_snapshot["source"]
@@ -336,7 +339,7 @@ if live_dsn:
 else:
     st.info(t(language, "alliance_live_setup"))
 
-if not rows:
+if not rows and not rival_alliances:
     st.info(t(language, "csv_empty_short"))
     st.stop()
 
@@ -351,13 +354,16 @@ overview_tab, members_tab, rankings_tab, compare_tab, ai_tab = st.tabs([
 
 # Every panel uses the already-loaded snapshot. No new database requests.
 with overview_tab:
-    show_overview(st, rows, language, snapshot_source)
+    if rows:
+        show_overview(st, rows, language, snapshot_source)
+    else:
+        st.info(dashboard_label(language, 'no_rows'))
 
 with rankings_tab:
     show_rankings(st, rows, language)
 
 with compare_tab:
-    show_comparison(st, rows, language)
+    show_comparison(st, rows, language, rival_alliances)
 
 with ai_tab:
     if "history" not in st.session_state:

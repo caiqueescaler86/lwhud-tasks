@@ -74,6 +74,49 @@ def normalize_members(snapshot):
     return result
 
 
+MAX_ALLIANCES = 80
+
+
+def normalize_alliances(snapshot):
+    """Whitelist observed alliance-level metrics. Never pass IDs or raw payloads.
+
+    None means SQL not upgraded; [] means upgraded but no recent observations.
+    """
+    from core import safe_text
+    validate_snapshot(snapshot)
+    if 'alliances' not in snapshot:
+        return None
+    items = snapshot['alliances']
+    if (not isinstance(items, list) or len(items) > MAX_ALLIANCES
+            or any(not isinstance(item, dict) for item in items)):
+        raise AllianceReadError('ALLIANCE-INVALID-RESPONSE')
+
+    def number(value):
+        if isinstance(value, bool) or value is None:
+            return None
+        text = str(value)
+        if not text.isascii() or not text.isdecimal() or len(text) > 18:
+            return None
+        return int(text)
+
+    cleaned = []
+    for row in items:
+        if number(row.get('server')) != 1512:
+            continue
+        tag = safe_text(row.get('tag'), 24)
+        name = safe_text(row.get('name'), 80)
+        if not tag and not name:
+            continue
+        cleaned.append({
+            'tag': tag, 'name': name, 'server': 1512,
+            'power': number(row.get('power')),
+            'kills': number(row.get('kills')),
+            'member_count': number(row.get('member_count')),
+            'rank_power': number(row.get('rank_power')),
+            'observed_at': safe_text(row.get('observed_at'), 48),
+        })
+    return cleaned
+
 class AllianceReader:
     """Shared 30-minute cache and 48-read/day guard, per Streamlit process."""
     def __init__(self, dsn, connector=None, ca_loader=None, *, clock=None, utc_now=None):
