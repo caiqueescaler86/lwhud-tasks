@@ -1,6 +1,6 @@
 # Alliance Intel (temporario)
 
-Site Streamlit com leitura restrita do Supabase para NWG e DS Intel, sem acesso ao computador de visitantes.
+Site Streamlit com leitura restrita do Supabase para NWG, DS Intel e Tarefas Douradas, sem acesso ao computador de visitantes.
 
 ## Publicar / atualizar
 - App: `alliance-intel/streamlit_app.py` neste repositorio.
@@ -52,6 +52,45 @@ FROM snapshot;
 Testes locais offline: `cd alliance-intel && python -m unittest test_alliance_live -v`.
 A conexao real e o SQL precisam ser validados no projeto de destino;
 este repositorio nao executa migrations automaticamente.
+
+## Tarefas Douradas (Streamlit)
+
+O portal inclui um terceiro modulo, **Tarefas Douradas**, ao lado de Alliance
+Intel e DS Intel. O modulo lista tarefas de outros servidores (exceto 1512),
+niveis 5, 6 e 7, capturadas pelo coletor LWHUD.
+
+- Reutiliza o MESMO DS_DATABASE_URL, a mesma funcao de snapshot NWG
+  e o mesmo cache compartilhado de 30 minutos. A nova consulta de tarefas
+  ocorre DENTRO da funcao SQL atual; nao adiciona conexoes/requests do site.
+- SQL: reexecute `alliance-intel/alliance_reader_setup.sql` no Supabase
+  ja usado pelo Streamlit. Mantem todas as permissoes e funcionalidades
+  anteriores. A funcao passa a retornar `golden_tasks` (ate 100 registros)
+  junto de `players` e `alliances`.
+- A consulta faz apenas SELECT limitado da projecao ja existente
+  `public.lw_hud_current_records`, sem acessar UIDs, sem cron e sem escrita.
+- A lista e filtravel por servidor, nivel, status e coordenadas; exporta CSV
+  sem UID. O status `unknown` nao vira `Com saque disponivel` apenas por
+  haver saques restantes. A prontidao exige observacao explicita.
+- O ciclo fecha diariamente as 23h (America/Sao_Paulo), inclusive se
+  o navegador continuar exibindo o cache. Sem captura nova no LWHUD,
+  as tarefas do ciclo novo nao aparecem.
+- Se a atualizacao SQL ainda nao ocorreu, o modulo mostra um aviso,
+  sem derrubar Alliance Intel ou DS Intel. Falhas usam o mesmo cache
+  e limite de ate 48 consultas/dia UTC POR INSTANCIA (nao garantia global).
+
+Validacao no SQL Editor (sem identificar jogadores):
+```sql
+WITH s AS (SELECT lw_ds_private.nwg_alliance_snapshot() AS dados)
+SELECT
+  dados ? 'golden_tasks' AS tarefas_ativadas,
+  jsonb_array_length(dados->'golden_tasks') AS tarefas_encontradas,
+  dados->>'golden_task_cycle' AS inicio_do_ciclo
+FROM s;
+```
+
+Teste local sem banco, rede, Streamlit ou GitHub Actions:
+`cd alliance-intel && python -m unittest test_golden_tasks_web -v`.
+A consulta real do Supabase requer validacao apos o SQL ser executado no projeto.
 
 ## Painel Alliance Intel (Streamlit)
 

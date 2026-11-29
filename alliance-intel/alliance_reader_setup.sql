@@ -4,6 +4,7 @@
 -- The existing lw_ds_streamlit_reader gets EXECUTE on this fixed-scope function only.
 -- Returns no UIDs, raw source payloads or credentials.
 -- Other alliances: sanitized aggregate ranking data for server 1512 only.
+-- Golden tasks: sanitized task metadata from other servers. No player or task UIDs.
 BEGIN;
 DO $checks$
 BEGIN
@@ -12,7 +13,9 @@ BEGIN
   END IF;
   IF to_regnamespace('lw_ds_private') IS NULL
      OR to_regclass('public.lw_hud_identity_fields') IS NULL
-     OR to_regclass('public.lw_intel_observations') IS NULL THEN
+     OR to_regclass('public.lw_intel_observations') IS NULL
+     OR to_regclass('public.lw_hud_current_records') IS NULL
+     OR to_regprocedure('lw_maintenance.task_cutoff(timestamptz)') IS NULL THEN
     RAISE EXCEPTION 'Expected DS and LWHUD database setup is missing';
   END IF;
 END;
@@ -204,6 +207,54 @@ WITH
       LIMIT 80
     ) bounded
   ),
+  -- Single bounded lookup of golden tasks from the current-state projection.
+  -- Current game cycle begins at 23:00 America/Sao_Paulo each day.
+  g_source AS MATERIALIZED (
+    SELECT r.id, r.observed_at, r.payload
+    FROM public.lw_hud_current_records r
+    WHERE r.kind='task'
+      AND r.observed_at >= lw_maintenance.task_cutoff(now())
+      AND r.payload->>'level' IN ('5','6','7')
+      AND r.payload->>'server_id' ~ '^[0-9]{1,6}$'
+      AND r.payload->>'server_id' <> '1512'
+      AND r.payload->>'x' ~ '^[0-9]{1,4}$'
+      AND r.payload->>'y' ~ '^[0-9]{1,4}$'
+      AND nullif(r.payload->>'point_id','') IS NOT NULL
+      AND nullif(r.payload->>'cfg_id','') IS NOT NULL
+    ORDER BY r.observed_at DESC,r.id DESC LIMIT 300
+  ),
+  g_distinct AS (
+    SELECT DISTINCT ON (payload->>'server_id',payload->>'point_id',payload->>'cfg_id')
+      observed_at,id,payload
+    FROM g_source
+    ORDER BY payload->>'server_id',payload->>'point_id',payload->>'cfg_id',
+             observed_at DESC,id DESC
+  ),
+  g_typed AS (
+    SELECT observed_at,payload,
+      CASE WHEN payload->>'steals_used' ~ '^[0-9]{1,2}$'
+           THEN (payload->>'steals_used')::integer END AS used,
+      CASE WHEN payload->>'steals_max' ~ '^([1-9]|1[0-9]|20)$'
+           THEN (payload->>'steals_max')::integer ELSE 3 END AS maximum
+    FROM g_distinct
+  ),
+  g_recent AS (
+    SELECT * FROM g_typed
+    WHERE used IS NULL OR used < maximum
+    ORDER BY observed_at DESC LIMIT 100
+  ),
+  g_output AS (
+    SELECT coalesce(jsonb_agg(jsonb_build_object(
+      'server',payload->>'server_id',
+      'level',payload->>'level',
+      'x',payload->>'x','y',payload->>'y',
+      'steals_used',used,'steals_max',maximum,
+      'task_status',left(coalesce(payload->>'task_status','unknown'),64),
+      'ready_at_utc',left(coalesce(payload->>'ready_at_utc',''),48),
+      'observed_at',observed_at::text
+    ) ORDER BY observed_at DESC),'[]'::jsonb) AS tasks
+    FROM g_recent
+  ),
   output AS (
     SELECT jsonb_build_object(
       'source', CASE WHEN EXISTS(SELECT 1 FROM latest_capture)
@@ -214,6 +265,8 @@ WITH
       'alliance', 'NWG', 'server', 1512,
       'comparison_window_days', 7,
       'alliances', (SELECT alliances FROM c_output),
+      'golden_tasks', (SELECT tasks FROM g_output),
+      'golden_task_cycle', lw_maintenance.task_cutoff(now())::text,
       'players', coalesce(jsonb_agg(player ORDER BY player ->> 'Jogador'), '[]'::jsonb)
     ) AS doc
     FROM display_rows
@@ -222,8 +275,17 @@ SELECT CASE
          WHEN octet_length(doc::text) <= 131072 THEN doc
          WHEN octet_length(jsonb_set(doc, '{alliances}', '[]'::jsonb)::text) <= 131072
            THEN jsonb_set(doc, '{alliances}', '[]'::jsonb)
+         WHEN octet_length(jsonb_set(doc, '{golden_tasks}', '[]'::jsonb)::text) <= 131072
+           THEN jsonb_set(jsonb_set(doc, '{golden_tasks}', '[]'::jsonb),
+                          '{golden_tasks_omitted}', 'true'::jsonb)
+         WHEN octet_length(jsonb_set(jsonb_set(doc, '{alliances}', '[]'::jsonb),
+                                    '{golden_tasks}', '[]'::jsonb)::text) <= 131072
+           THEN jsonb_set(jsonb_set(jsonb_set(doc, '{alliances}', '[]'::jsonb),
+                                    '{golden_tasks}', '[]'::jsonb),
+                          '{golden_tasks_omitted}', 'true'::jsonb)
          ELSE jsonb_build_object('source','identities','snapshot_at','',
-                                 'alliance','NWG','server',1512,'players','[]'::jsonb)
+                                 'alliance','NWG','server',1512,'players','[]'::jsonb,
+                                 'golden_tasks','[]'::jsonb,'golden_tasks_omitted',true)
        END FROM output;
 $function$;
 

@@ -26,6 +26,7 @@ from alliance_dashboard import (
     label as dashboard_label, show_overview, show_members, show_rankings,
     show_comparison,
 )
+from golden_tasks_web import label as golden_label, show_golden_tasks
 
 st.set_page_config(
     page_title="Alliance Intel", page_icon="🛡️",
@@ -250,9 +251,27 @@ if st.session_state.get("previous_language") not in (None, language):
 st.session_state.previous_language = language
 
 require_access_code(language)
-section = st.radio(ds_ui(language,"module"), ["Alliance Intel", "DS Intel"], horizontal=True, key="portal_module", format_func=lambda value: ds_ui(language,"alliance_module" if value=="Alliance Intel" else "ds_module"))
+section = st.radio(
+    ds_ui(language, "module"), ["Alliance Intel", "DS Intel", "Golden Tasks"],
+    horizontal=True, key="portal_module",
+    format_func=lambda value: (golden_label(language, "module") if value == "Golden Tasks"
+                               else ds_ui(language, "alliance_module" if value == "Alliance Intel"
+                                          else "ds_module")),
+)
 if section == "DS Intel":
     show_ds_intel(language, secret)
+    st.stop()
+if section == "Golden Tasks":
+    dsn = secret("DS_DATABASE_URL")
+    if not dsn:
+        st.warning(golden_label(language, "missing_dsn"))
+    else:
+        try:
+            golden_reader = alliance_reader(dsn)  # Same process-wide 30-min cached reader.
+            golden_snapshot = golden_reader.read()
+            show_golden_tasks(st, golden_snapshot, language, stale=golden_reader.status == "stale")
+        except AllianceReadError as exc:
+            st.warning(golden_label(language, "failure", code=exc.code))
     st.stop()
 shared = store()
 
