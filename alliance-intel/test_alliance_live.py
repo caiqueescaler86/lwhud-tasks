@@ -152,10 +152,11 @@ class ReaderTests(unittest.TestCase):
             dict(tag='VSN', name='Rivals', server=1512, power=800000000,
                  kills=None, member_count=97, rank_power=5,
                  observed_at='2026-11-28 12:01:00+00'),
-            dict(tag='OUT', name='Wrong server', server=1513, power=1),
+            dict(tag='OUT', name='Other server', server=1513, power=1),
         ]
         result = normalize_alliances(doc)
-        self.assertEqual([row['tag'] for row in result], ['NWG', 'VSN'])
+        self.assertEqual([row['tag'] for row in result], ['NWG', 'VSN', 'OUT'])
+        self.assertEqual(result[2]['server'], 1513)
         self.assertEqual(result[0]['power'], 900000000)
         self.assertIsNone(result[1]['kills'])
         self.assertNotIn('uid', result[0])
@@ -175,13 +176,36 @@ class ReaderTests(unittest.TestCase):
         from copy import deepcopy
         doc = deepcopy(SAMPLE)
         doc['alliances'] = [dict(tag='X', server=1512)] * 81
-        with self.assertRaises(AllianceReadError):
-            normalize_alliances(doc)
+        self.assertEqual(len(normalize_alliances(doc)),81)
         doc['alliances'] = [dict(tag='NWG', server=1512, power='not known',
                                  rank_power=True)]
         result = normalize_alliances(doc)
         self.assertIsNone(result[0]['power'])
         self.assertIsNone(result[0]['rank_power'])
+
+    def test_compact_catalog_keeps_all_servers_and_no_80_row_limit(self):
+        from copy import deepcopy
+        doc=deepcopy(SAMPLE)
+        doc['alliance_catalog_version']=2
+        doc['alliances']=[
+            ['TAG','Alliance '+str(i),1510+i%50,1000,10,100,1,
+             '2026-11-29 20:00:00+00',20,18,900,50,500,900,12,300,3.25]
+            for i in range(125)
+        ]
+        doc['alliances_total']=125
+        rows=normalize_alliances(doc)
+        self.assertEqual(len(rows),125)
+        self.assertEqual(len({r['server'] for r in rows}),50)
+        self.assertEqual(rows[0]['coverage'],20.0)
+        self.assertEqual(rows[0]['avg_sovereign_phase'],3.25)
+        self.assertEqual(rows[0]['top20_power'],900)
+        self.assertNotIn('uid',rows[0])
+        doc['alliances_total']=126
+        with self.assertRaises(AllianceReadError):
+            normalize_alliances(doc)
+        doc['alliances_omitted']=True
+        doc['alliances']=[]
+        self.assertEqual(normalize_alliances(doc),[])
 
     def test_whitelist_removes_uid_before_ui(self):
         # The real core module provides the same safe_text / FIELDS interface.

@@ -1,4 +1,4 @@
-"""NWG-only Alliance Intel reader. Uses the existing DS database login, never the browser.
+"""NWG members and all captured alliance aggregates. Uses the existing DS database login, never the browser.
 
 No scheduled polling, new secrets, storage writes, player UIDs or Groq data transfers.
 """
@@ -74,48 +74,78 @@ def normalize_members(snapshot):
     return result
 
 
-MAX_ALLIANCES = 80
+# Version 2 uses compact rows to preserve the existing snapshot byte limit.
+ALLIANCE_COLUMNS = (
+    'tag','name','server','power','kills','member_count','rank_power','observed_at',
+    'captured_count','power_count','captured_power','avg_power','top10_power',
+    'top20_power','top10_kills','top10_heroes','avg_sovereign_phase',
+)
+ALLIANCE_NUMBERS = (
+    'power','kills','member_count','rank_power','captured_count','power_count',
+    'captured_power','avg_power','top10_power','top20_power','top10_kills','top10_heroes',
+)
 
 
 def normalize_alliances(snapshot):
-    """Whitelist observed alliance-level metrics. Never pass IDs or raw payloads.
+    """All retained identifiable alliances; the byte budget is the only limit.
 
-    None means SQL not upgraded; [] means upgraded but no recent observations.
+    None signals old SQL without comparison. An explicit omission flag is
+    displayed by the caller rather than presenting a truncated catalog as all.
     """
     from core import safe_text
     validate_snapshot(snapshot)
     if 'alliances' not in snapshot:
         return None
     items = snapshot['alliances']
-    if (not isinstance(items, list) or len(items) > MAX_ALLIANCES
-            or any(not isinstance(item, dict) for item in items)):
+    version = snapshot.get('alliance_catalog_version', 1)
+    if not isinstance(items, list) or version not in (1,2):
+        raise AllianceReadError('ALLIANCE-INVALID-RESPONSE')
+    if version == 2:
+        if any(not isinstance(row,list) or len(row)!=len(ALLIANCE_COLUMNS) for row in items):
+            raise AllianceReadError('ALLIANCE-INVALID-RESPONSE')
+        if not snapshot.get('alliances_omitted') and snapshot.get('alliances_total') != len(items):
+            raise AllianceReadError('ALLIANCE-INVALID-RESPONSE')
+        items = [dict(zip(ALLIANCE_COLUMNS,row)) for row in items]
+    elif any(not isinstance(row,dict) for row in items):
         raise AllianceReadError('ALLIANCE-INVALID-RESPONSE')
 
     def number(value):
         if isinstance(value, bool) or value is None:
             return None
         text = str(value)
-        if not text.isascii() or not text.isdecimal() or len(text) > 18:
+        if not text.isascii() or not text.isdecimal() or len(text)>22:
             return None
         return int(text)
 
-    cleaned = []
+    def decimal(value):
+        import math
+        if isinstance(value,bool):
+            return None
+        try:
+            n=float(value)
+        except (ValueError,TypeError,OverflowError):
+            return None
+        return round(n,2) if math.isfinite(n) and 0<=n<=1000000 else None
+
+    cleaned=[]
     for row in items:
-        if number(row.get('server')) != 1512:
-            continue
-        tag = safe_text(row.get('tag'), 24)
-        name = safe_text(row.get('name'), 80)
+        server=number(row.get('server'))
+        server=server if server is not None and 0<server<=999999 else None
+        tag=safe_text(row.get('tag'),24)
+        name=safe_text(row.get('name'),80)
         if not tag and not name:
             continue
-        cleaned.append({
-            'tag': tag, 'name': name, 'server': 1512,
-            'power': number(row.get('power')),
-            'kills': number(row.get('kills')),
-            'member_count': number(row.get('member_count')),
-            'rank_power': number(row.get('rank_power')),
-            'observed_at': safe_text(row.get('observed_at'), 48),
-        })
+        item={'tag':tag,'name':name,'server':server,
+              'observed_at':safe_text(row.get('observed_at'),48)}
+        for key in ALLIANCE_NUMBERS:
+            item[key]=number(row.get(key))
+        item['avg_sovereign_phase']=decimal(row.get('avg_sovereign_phase'))
+        reported,captured=item['member_count'],item['captured_count']
+        item['coverage']=(round(100*captured/reported,2)
+                          if reported and captured is not None else None)
+        cleaned.append(item)
     return cleaned
+
 
 class AllianceReader:
     """Shared 30-minute cache and 48-read/day guard, per Streamlit process."""

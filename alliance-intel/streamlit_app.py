@@ -340,6 +340,13 @@ if live_dsn:
         live_snapshot = live.read()
         live_rows = normalize_members(live_snapshot)
         rival_alliances = normalize_alliances(live_snapshot)
+        if live_snapshot.get("alliance_catalog_version") != 2:
+            st.warning(dashboard_label(language, "activate_comparison"))
+        if live_snapshot.get("alliances_omitted"):
+            st.warning("ALLIANCE-CATALOG-TOO-LARGE · "
+                       f"{live_snapshot.get('alliances_total', '?')} alliances · 128 KiB limit")
+        if live.status == "stale":
+            st.caption(f"Alliance sync: {live.reason}")
         if live_rows:
             rows = live_rows
             snapshot_source = live_snapshot["source"]

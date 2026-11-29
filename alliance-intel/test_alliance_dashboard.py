@@ -65,6 +65,19 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(comparison[2]['leader'], '')
         self.assertEqual(comparison[3]['leader'], '')
 
+    def test_same_tag_on_different_servers_and_observed_metrics(self):
+        a=dict(tag='NWG',name='Nightwalkers',server=1512,power=1000,
+               rank_power=1,top10_power=500,captured_count=20,coverage=20.0)
+        b=dict(tag='NWG',name='Nightwalkers',server=1558,power=2000,
+               rank_power=2,top10_power=None,captured_count=70,coverage=70.0)
+        self.assertNotEqual(alliance_title(a),alliance_title(b))
+        result={r['key']:r for r in comparison_metrics(a,b,'pt')}
+        self.assertEqual(result['rank_power']['leader'],'')
+        self.assertEqual(result['power']['leader'],alliance_title(b))
+        self.assertIsNone(result['top10_power']['right'])
+        self.assertEqual(result['top10_power']['leader'],'')
+        self.assertEqual(result['coverage']['right'],70.0)
+
     def test_empty(self):
         self.assertEqual(summary([])['players'],0)
         self.assertEqual(rankings([],POWER),([],0))

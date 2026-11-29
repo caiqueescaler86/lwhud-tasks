@@ -30,10 +30,10 @@ MEMBER_COLUMNS = (NAME, ROLE, CAREER, LEVEL, POWER, KILLS, HQ, HERO, TROOPS, STA
 
 LABELS = {
     'pt': {
-        'rival_comparison': "Comparação entre alianças · servidor 1512",
+        'rival_comparison': "Comparação entre todas as alianças capturadas",
         'activate_comparison': "A comparação entre alianças ainda precisa da atualização do SQL no Supabase. Reexecute alliance_reader_setup.sql; a NWG e o restante do site continuam funcionando.",
-        'no_recent_alliances': "Não há pelo menos duas alianças com capturas disponíveis nos últimos 7 dias. Abra o ranking de alianças no jogo com o coletor do HUD ativo.",
-        'rival_data_warning': "Valores realmente capturados nos últimos 7 dias, não em tempo real. Campos sem captura ficam vazios; a hora pode diferir entre alianças.",
+        'no_recent_alliances': "Menos de duas alianças disponíveis no banco. Abra os rankings de alianças com o HUD ativo.",
+        'rival_data_warning': "Dados capturados e ainda retidos; não são valores em tempo real. Totais de membros observados podem ser parciais.",
         'alliance_power': "Poder da aliança",
         'alliance_kills': "Abates da aliança",
         'alliance_member_count': "Membros informados",
@@ -64,12 +64,28 @@ LABELS = {
         'snapshot_warning': 'Estat\u00edsticas do snapshot, n\u00e3o o poder ou o total oficial da alian\u00e7a.',
         'csv': 'Exportar membros (sem UID)', 'rank': 'Posi\u00e7\u00e3o local',
         'no_rows': 'Nenhum jogador corresponde aos filtros.', 'visible': '{visible} de {total} jogadores',
+
+        'catalog_count': "Alianças capturadas: {count} · servidores: {servers}",
+        'captured_power': "Poder dos membros vistos",
+        'top10_power': "Top 10 poder",
+        'top20_power': "Top 20 poder",
+        'avg_power': "Poder médio observado",
+        'top10_kills': "Kills Top 10",
+        'top10_heroes': "Heróis Top 10",
+        'avg_sovereign_phase': "Fase Soberano média",
+        'captured_count': "Membros observados",
+        'coverage_percent': "Cobertura (%)",
+        'power_count': "Perfis com poder",
+        'server_label': "Servidor",
+        'alliance_left': "Aliança A",
+        'alliance_right': "Aliança B",
+        'catalog_search': "Busca por servidor, tag ou nome",
     },
     'en': {
-        'rival_comparison': "Alliance comparison · server 1512",
+        'rival_comparison': "Compare all captured alliances",
         'activate_comparison': "Cross-alliance comparison requires the updated Supabase SQL. Re-run alliance_reader_setup.sql; the NWG panels remain available.",
-        'no_recent_alliances': "Fewer than two alliances have observations in the last 7 days. Open the alliance rankings in the game with the HUD collector running.",
-        'rival_data_warning': "Observed values from the last 7 days, not live. Missing metrics stay blank; capture times can differ.",
+        'no_recent_alliances': "Fewer than two captured alliances remain in the database. Open alliance rankings with the HUD running.",
+        'rival_data_warning': "Retained observations, not live values. Observed member totals may be partial.",
         'alliance_power': "Alliance power",
         'alliance_kills': "Alliance kills",
         'alliance_member_count': "Reported members",
@@ -99,12 +115,28 @@ LABELS = {
         'snapshot_warning': 'Snapshot totals, not official alliance size or alliance power.',
         'csv': 'Export members (without UID)', 'rank': 'Local position',
         'no_rows': 'No players match these filters.', 'visible': '{visible} of {total} players',
+
+        'catalog_count': "Captured alliances: {count} · servers: {servers}",
+        'captured_power': "Observed member power",
+        'top10_power': "Top 10 power",
+        'top20_power': "Top 20 power",
+        'avg_power': "Observed average power",
+        'top10_kills': "Top 10 kills",
+        'top10_heroes': "Top 10 hero power",
+        'avg_sovereign_phase': "Average Sovereign phase",
+        'captured_count': "Observed members",
+        'coverage_percent': "Coverage (%)",
+        'power_count': "Profiles with power",
+        'server_label': "Server",
+        'alliance_left': "Alliance A",
+        'alliance_right': "Alliance B",
+        'catalog_search': "Search server, tag or name",
     },
     'zh': {
-        'rival_comparison': "联盟对比 · 1512 服务器",
+        'rival_comparison': "所有已采集联盟对比",
         'activate_comparison': "需要在 Supabase 重新执行 alliance_reader_setup.sql 才能启用跨联盟对比。NWG 数据仍可用。",
-        'no_recent_alliances': "过去 7 天记录的联盟少于两个。请在游戏中打开联盟排行榜并运行 HUD 采集。",
-        'rival_data_warning': "仅比较过去 7 天采集的数据，不是实时值；缺失数值保持空白。",
+        'no_recent_alliances': "数据库中可用的联盟少于两个。请运行 HUD 并打开联盟排行榜。",
+        'rival_data_warning': "仅比较仍保留的采集数据，并非实时数据。成员统计可能不完整。",
         'alliance_power': "联盟战力",
         'alliance_kills': "联盟击杀",
         'alliance_member_count': "记录成员数",
@@ -137,12 +169,28 @@ LABELS = {
         'snapshot_warning': '\u6b64\u4e3a\u89c2\u5bdf\u6570\u636e\uff0c\u975e\u5b98\u65b9\u8054\u76df\u603b\u503c\u3002',
         'csv': '\u5bfc\u51fa\u6210\u5458\uff08\u4e0d\u542b UID\uff09', 'rank': '\u672c\u5730\u6392\u540d',
         'no_rows': '\u6ca1\u6709\u5339\u914d\u7684\u73a9\u5bb6\u3002', 'visible': '{visible}/{total} \u540d\u73a9\u5bb6',
+
+        'catalog_count': "已采集联盟：{count} · 服务器：{servers}",
+        'captured_power': "已观察成员战力",
+        'top10_power': "前十战力",
+        'top20_power': "前二十战力",
+        'avg_power': "平均战力",
+        'top10_kills': "前十击杀",
+        'top10_heroes': "前十英雄战力",
+        'avg_sovereign_phase': "平均主权阶段",
+        'captured_count': "已观察成员",
+        'coverage_percent': "覆盖率 (%)",
+        'power_count': "有战力数据的成员",
+        'server_label': "服务器",
+        'alliance_left': "联盟 A",
+        'alliance_right': "联盟 B",
+        'catalog_search': "搜索服务器、标签或名称",
     },
     'tr': {
-        'rival_comparison': "İttifak karşılaştırması · sunucu 1512",
+        'rival_comparison': "Kaydedilen tüm ittifakları karşılaştır",
         'activate_comparison': "İttifaklar arası karşılaştırma için Supabase üzerinde alliance_reader_setup.sql dosyasını yeniden çalıştırın. NWG verileri çalışmaya devam eder.",
-        'no_recent_alliances': "Son 7 günde en az iki ittifak kaydı yok. HUD açıkken oyunda ittifak sıralamasını açın.",
-        'rival_data_warning': "Son 7 günde kaydedilen değerler; canlı veri değil. Eksik ölçümler boş kalır.",
+        'no_recent_alliances': "Veritabanında ikiden az ittifak var. HUD açıkken sıralamaları açın.",
+        'rival_data_warning': "Saklanan gözlemlerdir, canlı veri değildir. Üye toplamları eksik olabilir.",
         'alliance_power': "İttifak gücü",
         'alliance_kills': "İttifak öldürmeleri",
         'alliance_member_count': "Kayıtlı üyeler",
@@ -173,6 +221,22 @@ LABELS = {
         'snapshot_warning': 'Bunlar g\u00f6zlenen de\u011ferlerdir, resm\u00ee ittifak toplamlar\u0131 de\u011fil.',
         'csv': '\u00dcyeleri d\u0131\u015fa aktar (UID yok)', 'rank': 'Yerel s\u0131ra',
         'no_rows': 'Filtreyle e\u015fle\u015fen oyuncu yok.', 'visible': '{visible}/{total} oyuncu',
+
+        'catalog_count': "Kaydedilen ittifaklar: {count} · sunucular: {servers}",
+        'captured_power': "Gözlenen üye gücü",
+        'top10_power': "İlk 10 güç",
+        'top20_power': "İlk 20 güç",
+        'avg_power': "Ortalama gözlenen güç",
+        'top10_kills': "İlk 10 öldürme",
+        'top10_heroes': "İlk 10 kahraman gücü",
+        'avg_sovereign_phase': "Ortalama egemen aşaması",
+        'captured_count': "Gözlenen üyeler",
+        'coverage_percent': "Kapsama (%)",
+        'power_count': "Gücü bilinen profiller",
+        'server_label': "Sunucu",
+        'alliance_left': "İttifak A",
+        'alliance_right': "İttifak B",
+        'catalog_search': "Sunucu, etiket veya ad ara",
     },
 }
 
@@ -324,93 +388,101 @@ def show_rankings(st, rows, language):
 def alliance_title(alliance):
     tag = str(alliance.get('tag') or '').strip()
     name = str(alliance.get('name') or '').strip()
-    if tag and name and tag.casefold() != name.casefold():
-        return f"{tag} | {name}"
-    return tag or name or '—'
+    title = f"{tag} | {name}" if tag and name and tag.casefold()!=name.casefold() else tag or name or '—'
+    server=alliance.get('server')
+    return f"#{server} · {title}" if server is not None else title
 
 
 def comparison_metrics(left, right, language):
-    """Only captured alliance-level metrics. No fabricated member-derived totals."""
-    spec = (('power', 'alliance_power'),
-            ('kills', 'alliance_kills'),
-            ('member_count', 'alliance_member_count'),
-            ('rank_power', 'alliance_rank_power'))
-    output = []
-    for field, key in spec:
-        a, b = left.get(field), right.get(field)
-        valid_a = isinstance(a, int) and not isinstance(a, bool) and a >= 0
-        valid_b = isinstance(b, int) and not isinstance(b, bool) and b >= 0
-        a, b = a if valid_a else None, b if valid_b else None
-        leader = ''
-        if a is not None and b is not None:
-            if a == b:
-                leader = label(language, 'tie')
-            elif (a < b if field == 'rank_power' else a > b):
-                leader = alliance_title(left)
+    """Compare observed facts; never treat unknown as zero."""
+    spec=[('power','alliance_power'),('kills','alliance_kills'),
+          ('member_count','alliance_member_count'),('rank_power','alliance_rank_power')]
+    extra=(('captured_power','captured_power'),('top10_power','top10_power'),
+           ('top20_power','top20_power'),('avg_power','avg_power'),
+           ('top10_kills','top10_kills'),('top10_heroes','top10_heroes'),
+           ('avg_sovereign_phase','avg_sovereign_phase'),('captured_count','captured_count'),
+           ('coverage','coverage_percent'),('power_count','power_count'))
+    # Older server SQL still provides its four original metrics.
+    if any(k in left or k in right for k,_ in extra):
+        spec.extend(extra)
+    output=[]
+    for field,key in spec:
+        a,b=left.get(field),right.get(field)
+        valid=lambda x: isinstance(x,(int,float)) and not isinstance(x,bool) and x>=0
+        a,b=a if valid(a) else None,b if valid(b) else None
+        leader=''
+        # Official ranks from separate servers are not comparable.
+        same_server=(left.get('server')==right.get('server'))
+        if a is not None and b is not None and (field!='rank_power' or same_server):
+            if a==b:
+                leader=label(language,'tie')
+            elif (a<b if field=='rank_power' else a>b):
+                leader=alliance_title(left)
             else:
-                leader = alliance_title(right)
-        output.append({'key': field, 'metric': label(language, key),
-                       'left': a, 'right': b, 'leader': leader})
+                leader=alliance_title(right)
+        output.append({'key':field,'metric':label(language,key),'left':a,'right':b,'leader':leader})
     return output
 
 
 def show_comparison(st, rows, language, alliances=None):
-    """Cross-alliance comparison is primary; NWG subgroup comparison is optional."""
-    st.subheader(label(language, 'rival_comparison'))
+    """Browse every alliance in the shared snapshot; no extra database reads."""
+    st.subheader(label(language,'rival_comparison'))
     if alliances is None:
-        st.info(label(language, 'activate_comparison'))
-    elif len(alliances) < 2:
-        st.info(label(language, 'no_recent_alliances'))
+        st.info(label(language,'activate_comparison'))
     else:
-        st.caption(label(language, 'rival_data_warning'))
-        options = list(range(len(alliances)))
-        first_index = next((i for i, a in enumerate(alliances)
-                            if str(a.get('tag') or '').casefold() == 'nwg'), 0)
-        second_index = next(i for i in options if i != first_index)
-        left_col, right_col = st.columns(2)
-        a_idx = left_col.selectbox(
-            label(language, 'left'), options, index=first_index,
-            key='dashboard_rival_left',
-            format_func=lambda i: alliance_title(alliances[i]))
-        b_idx = right_col.selectbox(
-            label(language, 'right'), options, index=second_index,
-            key='dashboard_rival_right',
-            format_func=lambda i: alliance_title(alliances[i]))
-        if a_idx == b_idx:
-            st.warning(label(language, 'empty_compare'))
+        st.caption(label(language,'rival_data_warning'))
+        servers={a.get('server') for a in alliances if a.get('server') is not None}
+        st.caption(label(language,'catalog_count',count=len(alliances),servers=len(servers)))
+        query=st.text_input(label(language,'catalog_search'),key='alliance_catalog_search').strip().casefold()
+        visible=[a for a in alliances if not query or query in alliance_title(a).casefold()]
+        st.dataframe([
+            {TAG:a.get('tag'), label(language,'server_label'):a.get('server'),
+             'Alliance':a.get('name'), label(language,'alliance_power'):a.get('power'),
+             label(language,'alliance_kills'):a.get('kills'),
+             label(language,'alliance_member_count'):a.get('member_count'),
+             label(language,'captured_count'):a.get('captured_count'),
+             label(language,'coverage_percent'):a.get('coverage'),
+             OBSERVED:a.get('observed_at')}
+            for a in visible],hide_index=True,use_container_width=True,height=360)
+        if len(alliances)<2:
+            st.info(label(language,'no_recent_alliances'))
         else:
-            left, right = alliances[a_idx], alliances[b_idx]
-            metrics = comparison_metrics(left, right, language)
-            name_a, name_b = alliance_title(left), alliance_title(right)
-            header_a, header_b = 'A · ' + name_a, 'B · ' + name_b
-            st.caption(label(language, 'comparison_observed',
-                             left=str(left.get('observed_at') or '—')[:19],
-                             right=str(right.get('observed_at') or '—')[:19]))
-            st.dataframe(
-                [{label(language, 'comparison_metric'): row['metric'],
-                  header_a: row['left'], header_b: row['right'],
-                  label(language, 'comparison_advantage'): row['leader'] or '—'}
-                 for row in metrics],
-                hide_index=True, use_container_width=True)
-            available = [row for row in metrics[:3]
-                         if row['left'] is not None and row['right'] is not None]
-            if available:
-                selected_metric = st.selectbox(
-                    label(language, 'comparison_chart_metric'),
-                    [row['key'] for row in available],
-                    key='dashboard_rival_chart_metric',
-                    format_func=lambda key: next(r['metric'] for r in available if r['key'] == key))
-                chosen = next((row for row in available
-                               if row['key'] == selected_metric), available[0])
-                st.bar_chart([
-                    {'alliance': header_a, 'value': chosen['left']},
-                    {'alliance': header_b, 'value': chosen['right']}
-                ], x='alliance', y='value')
+            options=list(range(len(alliances)))
+            first_index=next((i for i,a in enumerate(alliances)
+                if str(a.get('tag') or '').casefold()=='nwg' and a.get('server')==1512),0)
+            second_index=next(i for i in options if i!=first_index)
+            left_col,right_col=st.columns(2)
+            a_idx=left_col.selectbox(label(language,'alliance_left'),options,index=first_index,
+                key='dashboard_rival_left_v2',format_func=lambda i:alliance_title(alliances[i]))
+            b_idx=right_col.selectbox(label(language,'alliance_right'),options,index=second_index,
+                key='dashboard_rival_right_v2',format_func=lambda i:alliance_title(alliances[i]))
+            if a_idx==b_idx:
+                st.warning(label(language,'empty_compare'))
             else:
-                st.info(label(language, 'comparison_missing_metrics'))
-
-    with st.expander(label(language, 'internal_comparison'), expanded=False):
-        show_group_comparison(st, rows, language)
+                left,right=alliances[a_idx],alliances[b_idx]
+                metrics=comparison_metrics(left,right,language)
+                header_a,header_b='A · '+alliance_title(left),'B · '+alliance_title(right)
+                st.caption(label(language,'comparison_observed',
+                    left=str(left.get('observed_at') or '—')[:19],
+                    right=str(right.get('observed_at') or '—')[:19]))
+                st.dataframe([{label(language,'comparison_metric'):r['metric'],
+                    header_a:r['left'],header_b:r['right'],
+                    label(language,'comparison_advantage'):r['leader'] or '—'}
+                    for r in metrics],hide_index=True,use_container_width=True)
+                available=[r for r in metrics if r['key']!='rank_power'
+                    and r['left'] is not None and r['right'] is not None]
+                if available:
+                    selected=st.selectbox(label(language,'comparison_chart_metric'),
+                        [r['key'] for r in available],key='dashboard_rival_chart_metric_v2',
+                        format_func=lambda key:next(r['metric'] for r in available if r['key']==key))
+                    chosen=next(r for r in available if r['key']==selected)
+                    st.bar_chart([{'alliance':header_a,'value':chosen['left']},
+                                  {'alliance':header_b,'value':chosen['right']}],
+                                 x='alliance',y='value')
+                else:
+                    st.info(label(language,'comparison_missing_metrics'))
+    with st.expander(label(language,'internal_comparison'),expanded=False):
+        show_group_comparison(st,rows,language)
 
 
 def show_group_comparison(st, rows, language):

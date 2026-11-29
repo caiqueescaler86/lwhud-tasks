@@ -3,7 +3,7 @@
 -- No new tables, no cron, no writes, no public REST access and no secrets here.
 -- The existing lw_ds_streamlit_reader gets EXECUTE on this fixed-scope function only.
 -- Returns no UIDs, raw source payloads or credentials.
--- Other alliances: sanitized aggregate ranking data for server 1512 only.
+-- Other alliances: every retained, identifiable captured alliance across servers.
 -- Golden tasks: sanitized task metadata from other servers. No player or task UIDs.
 BEGIN;
 DO $checks$
@@ -139,73 +139,139 @@ WITH
     WHERE nullif(coalesce(nullif(h.roster ->> 'name',''),
                               h.details ->> 'name'),'') IS NOT NULL
   ),
-  -- Only observed alliance statistics on server 1512 (7-day window).
-  -- A bounded raw slice plus the persisted current-state projection.
-  c_history AS MATERIALIZED (
-    SELECT id, observed_at, entity_uid, kind, payload
-    FROM public.lw_intel_observations
-    WHERE kind IN ('alliance', 'alliance_rank')
-      AND observed_at >= now() - interval '7 days'
-      AND payload ->> 'server_id' = '1512'
-    ORDER BY observed_at DESC, id DESC LIMIT 600
-  ),
-  c_current AS MATERIALIZED (
-    SELECT id, observed_at, entity_uid, kind, payload
-    FROM public.lw_hud_current_records
-    WHERE kind IN ('alliance', 'alliance_rank')
-      AND observed_at >= now() - interval '7 days'
-      AND payload ->> 'server_id' = '1512'
-    ORDER BY observed_at DESC, id DESC LIMIT 600
-  ),
-  c_distinct AS (
+  -- Read retained records, without a server restriction or top-N cutoff.
+  -- Metadata from explicit alliance observations is authoritative for server
+  -- and name; player-server locations must not rename an alliance.
+  c_records AS MATERIALIZED (
     SELECT DISTINCT ON (id) id, observed_at, entity_uid, kind, payload
-    FROM (SELECT * FROM c_history UNION ALL SELECT * FROM c_current) r
+    FROM (
+      SELECT id, observed_at, entity_uid, kind, payload
+      FROM public.lw_hud_current_records
+      WHERE kind IN ('alliance','alliance_rank','alliance_member','player_rank')
+      UNION ALL
+      SELECT id, observed_at, entity_uid, kind, payload
+      FROM public.lw_intel_observations
+      WHERE kind IN ('alliance','alliance_rank')
+    ) r
     ORDER BY id, observed_at DESC
   ),
-  c_values AS (
-    SELECT
-      coalesce(nullif(payload ->> 'alliance_id',''),
-               nullif(entity_uid,'')) AS aid,
-      observed_at, id,
-      left(btrim(coalesce(nullif(payload ->> 'abbr',''),
-                          nullif(payload ->> 'alliance_tag',''),'')),24) AS tag,
-      left(btrim(coalesce(nullif(payload ->> 'name',''),
-                          nullif(payload ->> 'alliance_name',''),'')),80) AS name,
-      CASE WHEN kind='alliance' AND (payload->>'current_power') ~ '^[0-9]{1,18}$'
+  c_fields AS (
+    SELECT id,observed_at,kind,payload,
+      coalesce(nullif(btrim(payload->>'alliance_id'),''),
+        CASE WHEN kind IN ('alliance','alliance_rank')
+          AND nullif(btrim(coalesce(payload->>'alliance_tag',payload->>'abbr','')),'') IS NULL
+          THEN nullif(entity_uid,'') END) AS aid,
+      CASE WHEN coalesce(payload->>'alliance_server_id',payload->>'server_id') ~ '^[0-9]{1,6}$'
+           THEN coalesce(payload->>'alliance_server_id',payload->>'server_id')::integer END AS server,
+      nullif(left(btrim(coalesce(nullif(payload->>'alliance_tag',''),payload->>'abbr','')),24),'') AS tag,
+      nullif(left(btrim(coalesce(nullif(payload->>'alliance_name',''),
+             CASE WHEN kind='alliance' THEN payload->>'name' END,'')),80),'') AS name
+    FROM c_records
+  ),
+  c_explicit AS (
+    SELECT aid,
+      (array_agg(server ORDER BY (kind='alliance') DESC, observed_at DESC,id DESC)
+        FILTER(WHERE server>0 AND kind IN ('alliance','alliance_rank')))[1] AS server,
+      (array_agg(tag ORDER BY (kind='alliance') DESC, observed_at DESC,id DESC)
+        FILTER(WHERE tag IS NOT NULL AND kind IN ('alliance','alliance_rank')))[1] AS tag
+    FROM c_fields WHERE aid IS NOT NULL GROUP BY aid
+  ),
+  -- Resolve tag-only observations only when the server/tag maps unambiguously
+  -- to one known alliance ID. Keep identical tags on different servers apart.
+  c_alias AS (
+    SELECT server,lower(tag) AS tag,min(aid) AS aid
+    FROM c_explicit WHERE server>0 AND tag IS NOT NULL
+    GROUP BY server,lower(tag) HAVING count(*)=1
+  ),
+  c_keyed AS (
+    SELECT f.*,
+      coalesce(f.aid,a.aid) AS resolved_id,
+      coalesce(e.server,f.server) AS home_server,
+      coalesce(e.tag,f.tag) AS home_tag
+    FROM c_fields f
+    LEFT JOIN c_alias a ON f.aid IS NULL AND a.server=f.server AND a.tag=lower(f.tag)
+    LEFT JOIN c_explicit e ON e.aid=coalesce(f.aid,a.aid)
+    WHERE f.aid IS NOT NULL OR (f.server>0 AND f.tag IS NOT NULL)
+  ),
+  c_values AS MATERIALIZED (
+    SELECT coalesce('id:'||resolved_id,'tag:'||home_server::text||':'||lower(home_tag)) AS akey,
+      id,observed_at,kind,home_server AS server,home_tag AS tag,name,
+      CASE WHEN kind='alliance' AND payload->>'current_power' ~ '^[0-9]{1,18}$'
            THEN (payload->>'current_power')::bigint END AS power,
-      CASE WHEN kind='alliance' AND (payload->>'kills') ~ '^[0-9]{1,18}$'
+      CASE WHEN kind='alliance' AND payload->>'kills' ~ '^[0-9]{1,18}$'
            THEN (payload->>'kills')::bigint END AS kills,
-      CASE WHEN kind='alliance' AND (payload->>'member_count') ~ '^[0-9]{1,4}$'
+      CASE WHEN kind='alliance' AND payload->>'member_count' ~ '^[0-9]{1,4}$'
            THEN (payload->>'member_count')::integer END AS member_count,
       CASE WHEN kind='alliance_rank' AND payload->>'ranking_key'='alliance_power'
-                 AND (payload->>'rank_position') ~ '^[0-9]{1,5}$'
-           THEN (payload->>'rank_position')::integer END AS rank_power
-    FROM c_distinct
+                 AND payload->>'rank_position' ~ '^[0-9]{1,5}$'
+           THEN (payload->>'rank_position')::integer END AS rank_power,
+      CASE WHEN kind IN ('alliance_member','player_rank') THEN
+           nullif(coalesce(payload->>'player_uid',payload->>'uid'),'') END AS player_uid,
+      CASE WHEN kind IN ('alliance_member','player_rank') AND payload->>'total_power' ~ '^[0-9]{1,18}$'
+           THEN (payload->>'total_power')::numeric END AS member_power,
+      CASE WHEN kind IN ('alliance_member','player_rank') AND payload->>'kills' ~ '^[0-9]{1,18}$'
+           THEN (payload->>'kills')::numeric END AS member_kills,
+      CASE WHEN kind IN ('alliance_member','player_rank') AND payload->>'hero_power' ~ '^[0-9]{1,18}$'
+           THEN (payload->>'hero_power')::numeric END AS member_hero,
+      CASE WHEN kind IN ('alliance_member','player_rank') AND payload->>'sovereign_phase' ~ '^[0-9]{1,6}$'
+           THEN (payload->>'sovereign_phase')::numeric END AS sovereign
+    FROM c_keyed
   ),
   c_grouped AS (
-    SELECT aid,
-      (array_agg(tag ORDER BY observed_at DESC,id DESC) FILTER(WHERE tag<>''))[1] AS tag,
-      (array_agg(name ORDER BY observed_at DESC,id DESC) FILTER(WHERE name<>''))[1] AS name,
+    SELECT akey,
+      (array_agg(server ORDER BY (kind IN ('alliance','alliance_rank')) DESC,observed_at DESC,id DESC)
+        FILTER(WHERE server>0))[1] AS server,
+      (array_agg(tag ORDER BY (kind IN ('alliance','alliance_rank')) DESC,observed_at DESC,id DESC)
+        FILTER(WHERE tag IS NOT NULL))[1] AS tag,
+      (array_agg(name ORDER BY (kind='alliance') DESC,observed_at DESC,id DESC)
+        FILTER(WHERE name IS NOT NULL))[1] AS name,
       (array_agg(power ORDER BY observed_at DESC,id DESC) FILTER(WHERE power IS NOT NULL))[1] AS power,
       (array_agg(kills ORDER BY observed_at DESC,id DESC) FILTER(WHERE kills IS NOT NULL))[1] AS kills,
       (array_agg(member_count ORDER BY observed_at DESC,id DESC) FILTER(WHERE member_count IS NOT NULL))[1] AS member_count,
       (array_agg(rank_power ORDER BY observed_at DESC,id DESC) FILTER(WHERE rank_power IS NOT NULL))[1] AS rank_power,
       max(observed_at) AS observed_at
-    FROM c_values WHERE aid IS NOT NULL GROUP BY aid
+    FROM c_values WHERE akey IS NOT NULL GROUP BY akey
   ),
+  -- Observed members, not authoritative rosters. One latest association per
+  -- player; only facts captured for that association contribute to its totals.
+  c_latest_members AS (
+    SELECT DISTINCT ON (player_uid) player_uid,akey
+    FROM c_values WHERE player_uid IS NOT NULL AND akey IS NOT NULL
+    ORDER BY player_uid,observed_at DESC,id DESC
+  ),
+  c_member_facts AS (
+    SELECT v.akey,v.player_uid,
+      (array_agg(v.member_power ORDER BY v.observed_at DESC,v.id DESC) FILTER(WHERE v.member_power IS NOT NULL))[1] AS power,
+      (array_agg(v.member_kills ORDER BY v.observed_at DESC,v.id DESC) FILTER(WHERE v.member_kills IS NOT NULL))[1] AS kills,
+      (array_agg(v.member_hero ORDER BY v.observed_at DESC,v.id DESC) FILTER(WHERE v.member_hero IS NOT NULL))[1] AS hero,
+      (array_agg(v.sovereign ORDER BY v.observed_at DESC,v.id DESC) FILTER(WHERE v.sovereign IS NOT NULL))[1] AS sovereign
+    FROM c_values v JOIN c_latest_members m ON m.player_uid=v.player_uid AND m.akey=v.akey
+    GROUP BY v.akey,v.player_uid
+  ),
+  c_ranked AS (
+    SELECT *,row_number() OVER(PARTITION BY akey ORDER BY power DESC NULLS LAST,player_uid) AS position
+    FROM c_member_facts
+  ),
+  c_metrics AS (
+    SELECT akey,count(*) AS captured_count,count(power) AS power_count,
+      sum(power) AS captured_power,round(avg(power)) AS avg_power,
+      sum(power) FILTER(WHERE position<=10) AS top10_power,
+      sum(power) FILTER(WHERE position<=20) AS top20_power,
+      sum(kills) FILTER(WHERE position<=10 AND power IS NOT NULL) AS top10_kills,
+      sum(hero) FILTER(WHERE position<=10 AND power IS NOT NULL) AS top10_heroes,
+      round(avg(sovereign),2) AS avg_sovereign_phase
+    FROM c_ranked GROUP BY akey
+  ),
+  -- Compact fixed-order rows leave more room under the existing 128 KiB cap.
+  -- No player identifiers, raw observations or alliance IDs leave the database.
   c_output AS (
-    SELECT coalesce(jsonb_agg(jsonb_build_object(
-      'tag',tag,'name',name,'server',1512,
-      'power',power,'kills',kills,'member_count',member_count,
-      'rank_power',rank_power,'observed_at',observed_at::text
-    ) ORDER BY power DESC NULLS LAST,observed_at DESC),'[]'::jsonb) AS alliances
-    FROM (
-      SELECT tag,name,power,kills,member_count,rank_power,observed_at
-      FROM c_grouped
-      WHERE coalesce(tag,'')<>'' OR coalesce(name,'')<>''
-      ORDER BY power DESC NULLS LAST,observed_at DESC
-      LIMIT 80
-    ) bounded
+    SELECT count(*) AS total,coalesce(jsonb_agg(jsonb_build_array(
+      g.tag,g.name,g.server,g.power,g.kills,g.member_count,g.rank_power,g.observed_at::text,
+      m.captured_count,m.power_count,m.captured_power,m.avg_power,m.top10_power,
+      m.top20_power,m.top10_kills,m.top10_heroes,m.avg_sovereign_phase
+    ) ORDER BY g.power DESC NULLS LAST,g.observed_at DESC,g.akey),'[]'::jsonb) AS alliances
+    FROM c_grouped g LEFT JOIN c_metrics m USING(akey)
+    WHERE g.tag IS NOT NULL OR g.name IS NOT NULL
   ),
   -- Single bounded lookup of golden tasks from the current-state projection.
   -- Current game cycle begins at 23:00 America/Sao_Paulo each day.
@@ -263,7 +329,8 @@ WITH
         (SELECT captured_at::text FROM latest_capture),
         (SELECT max(tag_seen)::text FROM nwg_profiles), ''),
       'alliance', 'NWG', 'server', 1512,
-      'comparison_window_days', 7,
+      'alliance_catalog_version', 2,
+      'alliances_total', (SELECT total FROM c_output),
       'alliances', (SELECT alliances FROM c_output),
       'golden_tasks', (SELECT tasks FROM g_output),
       'golden_task_cycle', lw_maintenance.task_cutoff(now())::text,
@@ -274,7 +341,7 @@ WITH
 SELECT CASE
          WHEN octet_length(doc::text) <= 131072 THEN doc
          WHEN octet_length(jsonb_set(doc, '{alliances}', '[]'::jsonb)::text) <= 131072
-           THEN jsonb_set(doc, '{alliances}', '[]'::jsonb)
+           THEN jsonb_set(jsonb_set(doc, '{alliances}', '[]'::jsonb), '{alliances_omitted}', 'true'::jsonb)
          WHEN octet_length(jsonb_set(doc, '{golden_tasks}', '[]'::jsonb)::text) <= 131072
            THEN jsonb_set(jsonb_set(doc, '{golden_tasks}', '[]'::jsonb),
                           '{golden_tasks_omitted}', 'true'::jsonb)
@@ -282,10 +349,12 @@ SELECT CASE
                                     '{golden_tasks}', '[]'::jsonb)::text) <= 131072
            THEN jsonb_set(jsonb_set(jsonb_set(doc, '{alliances}', '[]'::jsonb),
                                     '{golden_tasks}', '[]'::jsonb),
-                          '{golden_tasks_omitted}', 'true'::jsonb)
+                          '{golden_tasks_omitted}', 'true'::jsonb) || jsonb_build_object('alliances_omitted',true)
          ELSE jsonb_build_object('source','identities','snapshot_at','',
                                  'alliance','NWG','server',1512,'players','[]'::jsonb,
-                                 'golden_tasks','[]'::jsonb,'golden_tasks_omitted',true)
+                                 'golden_tasks','[]'::jsonb,'golden_tasks_omitted',true,
+                                 'alliance_catalog_version',2,'alliances_omitted',true,
+                                 'alliances_total',(SELECT total FROM c_output),'alliances','[]'::jsonb)
        END FROM output;
 $function$;
 
