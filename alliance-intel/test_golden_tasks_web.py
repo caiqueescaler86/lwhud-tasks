@@ -68,13 +68,30 @@ class GoldenTasksTests(unittest.TestCase):
 
     def test_invalid_payload_and_languages(self):
         with self.assertRaises(ValueError):
-            normalize_golden_tasks({"golden_tasks": [{}] * 101}, self.now)
+            normalize_golden_tasks({"golden_tasks": [{}] * 257}, self.now)
         for lang in ("pt","en","zh","tr"):
             self.assertEqual(len(LABELS[lang]), len(LABELS["pt"]))
             self.assertTrue(label(lang, "module"))
             self.assertTrue(task_display(
                 normalize_golden_tasks({"golden_tasks": [self.valid]}, self.now)[0], lang
             )["Status"])
+
+    def test_all_179_tasks_are_accepted(self):
+        rows=normalize_golden_tasks({"golden_tasks":[dict(self.valid,x=i) for i in range(179)]},self.now)
+        self.assertEqual(len(rows),179)
+
+    def test_failed_empty_cache_is_not_reported_as_no_tasks(self):
+        from golden_tasks_web import show_golden_tasks
+        class UI:
+            def __init__(self): self.infos=[]; self.warnings=[]
+            def subheader(self,*args): pass
+            def caption(self,*args): pass
+            def info(self,value): self.infos.append(value)
+            def warning(self,value): self.warnings.append(value)
+        ui=UI()
+        show_golden_tasks(ui,{"golden_tasks":[]},"pt",stale=True,reason="ALLIANCE-TIMEOUT")
+        self.assertEqual(ui.infos,[])
+        self.assertIn(label("pt","stale_empty"),ui.warnings)
 
     def test_unknown_stale_and_future(self):
         future = dict(self.valid, observed_at="2026-11-29T14:00:00+00:00")

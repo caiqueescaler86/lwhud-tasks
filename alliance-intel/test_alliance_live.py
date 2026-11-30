@@ -8,7 +8,8 @@ from unittest.mock import patch
 
 from alliance_live import (AllianceReader, AllianceReadError, MAX_DAILY_READS,
                            TTL_SECONDS, SQL, error_code, normalize_members,
-                           normalize_alliances, validate_snapshot)
+                           normalize_alliances, validate_snapshot,
+                           GoldenTasksReader, GOLDEN_SQL, golden_reader)
 
 DSN = 'postgresql://lw_ds_streamlit_reader.abc:fake-password@aws-0-region.pooler.supabase.com:5432/postgres'
 SAMPLE = {
@@ -206,6 +207,38 @@ class ReaderTests(unittest.TestCase):
         doc['alliances_omitted']=True
         doc['alliances']=[]
         self.assertEqual(normalize_alliances(doc),[])
+
+    def test_independent_golden_query_and_cache(self):
+        from golden_tasks_web import task_cutoff
+        doc=dict(golden_tasks_version=1,golden_tasks=[],golden_tasks_total=0,
+                 golden_task_cycle=task_cutoff(self.now).isoformat())
+        connection=FakeConnection(doc)
+        g=GoldenTasksReader(DSN,connector=lambda *a,**k:connection,ca_loader=lambda:b'FAKE',
+            clock=lambda:self.mono,utc_now=lambda:self.now)
+        self.assertEqual(g.read(),doc)
+        self.assertEqual(connection.cur.queries[-1],GOLDEN_SQL)
+        self.assertNotEqual(GOLDEN_SQL,SQL)
+        self.assertEqual(self.reader.read(),SAMPLE)
+        self.assertEqual(g.attempts,1)
+        self.assertEqual(g.read(),doc)
+        self.assertEqual(g.attempts,1)
+        self.assertIs(golden_reader(DSN),golden_reader(DSN))
+
+    def test_failure_retries_without_waiting_a_full_cache_period(self):
+        self.reader.read()
+        self.advance()
+        self.reader._fetch=lambda: (_ for _ in ()).throw(OSError('network'))
+        self.assertEqual(self.reader.read(),SAMPLE)
+        self.assertEqual(self.reader.status,'stale')
+        self.assertEqual(self.reader.until,self.mono+120)
+        self.reader._fetch=lambda: SAMPLE
+        self.advance(119)
+        self.reader.read()
+        self.assertEqual(self.reader.status,'stale')
+        self.advance(1)
+        self.reader.read()
+        self.assertEqual(self.reader.status,'fresh')
+        self.assertEqual(self.reader.failures,0)
 
     def test_whitelist_removes_uid_before_ui(self):
         # The real core module provides the same safe_text / FIELDS interface.

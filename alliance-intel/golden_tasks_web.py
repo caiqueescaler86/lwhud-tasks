@@ -1,4 +1,4 @@
-"""Golden tasks for Last War, using the existing read-only NWG Supabase snapshot.
+"""Golden tasks for Last War, using an independent read-only Supabase snapshot.
 
 Data is intentionally UID-free. Local filters never make SQL calls.
 """
@@ -9,16 +9,16 @@ import io
 from datetime import datetime, timedelta, timezone
 
 BRASILIA = timezone(timedelta(hours=-3))
-MAX_TASKS = 100
+MAX_TASKS = 256
 COLUMNS = ("Servidor", "Nível", "Coordenadas", "Saques", "Status", "Pronta às", "Visto (BRT)")
 
 LABELS = {
     "pt": {
         "module": "Tarefas Douradas", "title": "Tarefas douradas · outros servidores",
         "description": "Fonte: tarefas capturadas pelo LWHUD. Sem UIDs. Ciclo reinicia às 23h de Brasília.",
-        "missing_sql": "Ative as tarefas reexecutando alliance_reader_setup.sql no Supabase. O restante do site continua funcionando.",
+        "missing_sql": "Ative as tarefas reexecutando golden_tasks_reader_setup.sql no Supabase. O restante do site continua funcionando.",
         "missing_dsn": "Configure DS_DATABASE_URL nos Secrets para consultar as tarefas.",
-        "oversize": "O retorno excedeu 128 KiB; as tarefas foram omitidas para preservar a NWG. Abra o SQL para reduzir os dados retornados.",
+        "oversize": "A resposta excedeu o limite de segurança; as tarefas não foram retornadas.",
         "failure": "Tarefas indisponíveis ({code}). O restante do site continua funcionando.",
         "stale": "Falha na atualização: exibindo dados do cache. Verifique o horário da última observação.",
         "empty": "Nenhuma tarefa dourada externa disponível no ciclo atual. O HUD precisa capturar tarefas no jogo.",
@@ -29,13 +29,15 @@ LABELS = {
         "running": "Em execução", "waiting": "Ainda não pronta",
         "seen": "Visto na navegação", "unknown": "Estado não confirmado",
         "shown": "{shown} de {total} tarefas", "last": "Visto (BRT)",
+        "stale_empty": "Não foi possível confirmar a disponibilidade das tarefas. A última consulta está desatualizada.",
+        "truncated": "Mostrando até 256 das {total} tarefas disponíveis; limite de segurança.",
     },
     "en": {
         "module": "Golden Tasks", "title": "Golden tasks · other servers",
         "description": "Source: tasks observed by LWHUD. No UIDs. Cycle resets at 23:00 Brasília time.",
-        "missing_sql": "Install the updated alliance_reader_setup.sql in Supabase to enable tasks. Other modules still work.",
+        "missing_sql": "Install the updated golden_tasks_reader_setup.sql in Supabase to enable tasks. Other modules still work.",
         "missing_dsn": "Configure DS_DATABASE_URL in Secrets to read golden tasks.",
-        "oversize": "Task data was omitted because the response exceeded 128 KiB. The NWG data was preserved.",
+        "oversize": "The response exceeded the safety limit; tasks were not returned.",
         "failure": "Golden tasks unavailable ({code}). Other modules still work.",
         "stale": "Refresh failed: showing cached data. Check last observation time.",
         "empty": "No external golden tasks available this cycle. LWHUD must capture tasks in-game.",
@@ -46,13 +48,15 @@ LABELS = {
         "running": "In progress", "waiting": "Not ready yet",
         "seen": "Seen on map", "unknown": "Unconfirmed status",
         "shown": "{shown} of {total} tasks", "last": "Observed (BRT)",
+        "stale_empty": "Task availability could not be confirmed. The last query is stale.",
+        "truncated": "Showing up to 256 of {total} available tasks; safety limit.",
     },
     "zh": {
         "module": "金色任务", "title": "金色任务 · 其他服务器",
         "description": "来自 LWHUD 采集的数据，不包含 UID。巴西利亚时间 23:00 重置。",
-        "missing_sql": "请在 Supabase 重新执行 alliance_reader_setup.sql 以启用任务。",
+        "missing_sql": "请在 Supabase 重新执行 golden_tasks_reader_setup.sql 以启用任务。",
         "missing_dsn": "请在 Secrets 配置 DS_DATABASE_URL。",
-        "oversize": "响应超过 128 KiB，任务数据已省略，NWG 数据仍保留。",
+        "oversize": "响应超过安全限制，未返回任务。",
         "failure": "任务暂不可用（{code}）。其他模块正常。",
         "stale": "刷新失败，当前显示缓存数据。",
         "empty": "当前周期没有可用的跨服金色任务。",
@@ -63,13 +67,15 @@ LABELS = {
         "running": "进行中", "waiting": "尚未就绪",
         "seen": "地图已发现", "unknown": "状态未确认",
         "shown": "{shown}/{total} 个任务", "last": "记录时间（BRT）",
+        "stale_empty": "无法确认任务是否可用。上次查询已过期。",
+        "truncated": "最多显示 {total} 个可用任务中的 256 个。",
     },
     "tr": {
         "module": "Altın Görevler", "title": "Altın görevler · diğer sunucular",
         "description": "LWHUD tarafından gözlenen görevler. UID yok. Brasília saati 23:00'te sıfırlanır.",
-        "missing_sql": "Görevleri etkinleştirmek için Supabase'de alliance_reader_setup.sql dosyasını yeniden çalıştırın.",
+        "missing_sql": "Görevleri etkinleştirmek için Supabase'de golden_tasks_reader_setup.sql dosyasını yeniden çalıştırın.",
         "missing_dsn": "Secrets içine DS_DATABASE_URL yapılandırın.",
-        "oversize": "Yanıt 128 KiB sınırını aştığı için görevler çıkarıldı; NWG verileri korundu.",
+        "oversize": "Yanıt güvenlik sınırını aştı; görevler döndürülmedi.",
         "failure": "Görevler kullanılamıyor ({code}). Diğer modüller çalışıyor.",
         "stale": "Yenileme başarısız: önbellekteki veriler gösteriliyor.",
         "empty": "Bu döngüde başka sunuculardan kullanılabilir altın görev yok.",
@@ -80,6 +86,8 @@ LABELS = {
         "running": "Devam ediyor", "waiting": "Henüz hazır değil",
         "seen": "Haritada görüldü", "unknown": "Durum doğrulanmadı",
         "shown": "{shown}/{total} görev", "last": "Gözlem (BRT)",
+        "stale_empty": "Görevlerin kullanılabilirliği doğrulanamadı. Son sorgu güncel değil.",
+        "truncated": "{total} görevden en fazla 256 tanesi gösteriliyor.",
     },
 }
 STATUS_KEYS = {
@@ -190,7 +198,7 @@ def csv_export(rows, language):
     return ("\ufeff" + out.getvalue()).encode("utf-8")
 
 
-def show_golden_tasks(st, snapshot, language, *, stale=False):
+def show_golden_tasks(st, snapshot, language, *, stale=False, reason='', synced_at=''):
     st.subheader(label(language, "title"))
     st.caption(label(language, "description"))
     try:
@@ -201,13 +209,22 @@ def show_golden_tasks(st, snapshot, language, *, stale=False):
     if tasks is None:
         st.warning(label(language, "missing_sql"))
         return
+    if synced_at:
+        st.caption("Sync (UTC): " + synced_at)
     if stale:
         st.warning(label(language, "stale"))
+        if reason:
+            st.caption("Sync: " + reason)
     if snapshot.get("golden_tasks_omitted"):
         st.warning(label(language, "oversize"))
         return
+    if snapshot.get("golden_tasks_truncated"):
+        st.warning(label(language, "truncated", total=snapshot.get("golden_tasks_total", "?")))
     if not tasks:
-        st.info(label(language, "empty"))
+        if stale:
+            st.warning(label(language, "stale_empty"))
+        else:
+            st.info(label(language, "empty"))
         return
     latest = tasks[0]["observed_at"].astimezone(BRASILIA).strftime("%d/%m %H:%M")
     st.caption(label(language, "observed", count=len(tasks), last=latest))

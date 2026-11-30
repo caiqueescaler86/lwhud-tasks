@@ -21,7 +21,7 @@ from i18n import LANGUAGES, field_title, t
 from ds_web import show_ds_intel
 from ds_web_i18n import ui as ds_ui
 from alliance_live import (AllianceReadError, normalize_members, normalize_alliances,
-                           reader as alliance_reader)
+                           reader as alliance_reader, golden_reader as golden_tasks_reader)
 from alliance_dashboard import (
     label as dashboard_label, show_overview, show_members, show_rankings,
     show_comparison,
@@ -267,9 +267,11 @@ if section == "Golden Tasks":
         st.warning(golden_label(language, "missing_dsn"))
     else:
         try:
-            golden_reader = alliance_reader(dsn)  # Same process-wide 30-min cached reader.
+            golden_reader = golden_tasks_reader(dsn)
             golden_snapshot = golden_reader.read()
-            show_golden_tasks(st, golden_snapshot, language, stale=golden_reader.status == "stale")
+            show_golden_tasks(st, golden_snapshot, language,
+                              stale=golden_reader.status == "stale",
+                              reason=golden_reader.reason, synced_at=golden_reader.synced_at)
         except AllianceReadError as exc:
             st.warning(golden_label(language, "failure", code=exc.code))
     st.stop()

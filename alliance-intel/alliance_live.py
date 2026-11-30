@@ -149,6 +149,8 @@ def normalize_alliances(snapshot):
 
 class AllianceReader:
     """Shared 30-minute cache and 48-read/day guard, per Streamlit process."""
+    sql = SQL
+    validate = staticmethod(validate_snapshot)
     def __init__(self, dsn, connector=None, ca_loader=None, *, clock=None, utc_now=None):
         parsed = urlparse(dsn)
         if (parsed.scheme not in ('postgres', 'postgresql') or not parsed.hostname
@@ -170,6 +172,7 @@ class AllianceReader:
         self.status = 'empty'
         self.reason = ''
         self.synced_at = ''
+        self.failures = 0
 
     def _fetch(self):
         connector = self.connector
@@ -187,7 +190,7 @@ class AllianceReader:
                            connect_timeout=8, autocommit=True, prepare_threshold=None) as conn:
                 with conn.cursor() as cur:
                     cur.execute("set statement_timeout='8s'")
-                    cur.execute(SQL)
+                    cur.execute(self.sql)
                     row = cur.fetchone()
         return row[0] if row else None
 
@@ -208,22 +211,28 @@ class AllianceReader:
                     return copy.deepcopy(self.cached)
                 raise AllianceReadError(self.reason)
             self.attempts += 1
+            delay = TTL_SECONDS
             try:
-                value = validate_snapshot(self._fetch())
+                value = self.validate(self._fetch())
                 self.cached = copy.deepcopy(value)
                 self.status = 'fresh'
                 self.reason = ''
+                self.failures = 0
                 self.synced_at = now.isoformat(timespec='seconds')
                 return copy.deepcopy(self.cached)
             except Exception as exc:
                 self.reason = error_code(exc)
+                self.failures += 1
+                # Retry transient failures sooner, under the same hard daily cap.
+                if self.reason in ('ALLIANCE-NETWORK','ALLIANCE-TIMEOUT','ALLIANCE-UNAVAILABLE'):
+                    delay = min(TTL_SECONDS,120*2**min(4,self.failures-1))
                 self.status = 'stale' if self.cached is not None else 'error'
                 if self.cached is not None:
                     return copy.deepcopy(self.cached)
                 raise AllianceReadError(self.reason) from None
             finally:
                 # Applies to failures too: repeated browser refreshes cannot flood Supabase.
-                self.until = self.clock() + TTL_SECONDS
+                self.until = self.clock() + delay
 
 
 _READER_LOCK = threading.RLock()
@@ -237,3 +246,59 @@ def _reader(dsn):
 def reader(dsn):
     with _READER_LOCK:
         return _reader(dsn)
+
+
+GOLDEN_SQL = "select lw_ds_private.golden_tasks_snapshot()"
+
+
+def validate_golden_snapshot(value):
+    """A separate fixed-scope response; never accept old combined snapshots."""
+    if not isinstance(value,dict) or value.get('golden_tasks_version') != 1:
+        raise AllianceReadError('GOLDEN-INVALID-RESPONSE')
+    rows=value.get('golden_tasks')
+    total=value.get('golden_tasks_total')
+    cycle=value.get('golden_task_cycle')
+    if (not isinstance(rows,list) or len(rows)>256 or
+            any(not isinstance(r,dict) for r in rows) or
+            type(total) is not int or total<len(rows) or
+            not isinstance(cycle,str) or not cycle):
+        raise AllianceReadError('GOLDEN-INVALID-RESPONSE')
+    if not value.get('golden_tasks_omitted') and not value.get('golden_tasks_truncated') and total!=len(rows):
+        raise AllianceReadError('GOLDEN-INVALID-RESPONSE')
+    if len(json.dumps(value,ensure_ascii=False).encode('utf-8'))>MAX_RESPONSE_BYTES:
+        raise AllianceReadError('GOLDEN-TOO-LARGE')
+    return value
+
+
+class GoldenTasksReader(AllianceReader):
+    """Independent cache/query; reset at 23h BRT rather than serving yesterday."""
+    sql = GOLDEN_SQL
+    validate = staticmethod(validate_golden_snapshot)
+
+    def __init__(self,*args,**kwargs):
+        super().__init__(*args,**kwargs)
+        self._cycle = None
+
+    def read(self):
+        from golden_tasks_web import task_cutoff
+        with self.lock:
+            cycle=task_cutoff(self.utc_now())
+            if self._cycle is not None and cycle!=self._cycle:
+                self.cached=None
+                self.until=0.0
+                self.status='empty'
+                self.reason=''
+                self.synced_at=''
+                self.failures=0
+            self._cycle=cycle
+            return super().read()
+
+
+@lru_cache(maxsize=2)
+def _golden_reader(dsn):
+    return GoldenTasksReader(dsn)
+
+
+def golden_reader(dsn):
+    with _READER_LOCK:
+        return _golden_reader(dsn)
