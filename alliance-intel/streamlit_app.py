@@ -20,6 +20,7 @@ from core import (
 from i18n import LANGUAGES, t
 from sheet_chat import (build_messages, read_answer, SheetChatError, TruncatedAnswer,
                         build_payload, completion_budget)
+from sheet_tools import configure_tools, execute_response
 from ds_web import show_ds_intel
 from ds_web_i18n import ui as ds_ui
 from alliance_live import (AllianceReadError, normalize_members, normalize_alliances,
@@ -90,10 +91,14 @@ class GroqServiceError(Exception):
         super().__init__(f"Groq HTTP {self.status}: {self.code}")
 
 
-def groq_answer(rows, question, history, api_key, model, language, max_tokens=None):
-    """Send all sanitized spreadsheet rows and recent dialogue directly to Groq."""
+def groq_answer(rows, question, history, api_key, model, language, max_tokens=None, previous=None):
+    """One model request; calculate with bounded read-only local tools."""
     budget = completion_budget(secret("GROQ_MAX_COMPLETION_TOKENS")) if max_tokens is None else max_tokens
-    payload = build_payload(model, build_messages(rows, FIELDS, question, history, language), budget)
+    probe = max_tokens is not None and not rows
+    payload = build_payload(model, build_messages(rows, FIELDS, question, history, language),
+                            budget if probe else min(budget, 2048))
+    if not probe:
+        configure_tools(payload, FIELDS, previous)
     request = Request(
         "https://api.groq.com/openai/v1/chat/completions",
         data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
@@ -131,7 +136,9 @@ def groq_answer(rows, question, history, api_key, model, language, max_tokens=No
                 error_code = "non_json_403"
             error_message = "Provider returned a non-JSON error response"
         raise GroqServiceError(exc.code, error_code, error_message) from None
-    return read_answer(data)
+    if probe:
+        return read_answer(data)
+    return execute_response(data, rows, FIELDS, previous, language)
 
 
 def groq_error_label(error: GroqServiceError, language: str) -> str:
@@ -182,7 +189,8 @@ def require_access_code(language: str):
         submitted = st.form_submit_button(t(language, "sign_in"))
     if submitted:
         if hmac.compare_digest(attempt, password):
-            st.session_state.pop("model_history", None)
+            st.session_state.pop("model_history_v3", None)
+            st.session_state.pop("analysis_state_v3", None)
             st.session_state.access_granted = True
             st.session_state.access_fingerprint = fingerprint
             st.session_state.access_failures = 0
@@ -204,7 +212,8 @@ with language_column:
 
 if st.session_state.get("previous_language") not in (None, language):
     st.session_state.history = []
-    st.session_state.pop("model_history", None)
+    st.session_state.pop("model_history_v3", None)
+    st.session_state.pop("analysis_state_v3", None)
 st.session_state.previous_language = language
 
 require_access_code(language)
@@ -282,7 +291,8 @@ with admin_column:
             st.session_state.access_granted = False
             st.session_state.access_fingerprint = ""
             st.session_state.history = []
-            st.session_state.pop("model_history", None)
+            st.session_state.pop("model_history_v3", None)
+            st.session_state.pop("analysis_state_v3", None)
             st.session_state.clear_admin_on_login = True
             for key in list(st.session_state):
                 if str(key).startswith("ds_"):
@@ -359,8 +369,10 @@ with compare_tab:
 with ai_tab:
     if "history" not in st.session_state:
         st.session_state.history = []
-    if "model_history" not in st.session_state:
-        st.session_state.model_history = []
+    if "model_history_v3" not in st.session_state:
+        st.session_state.model_history_v3 = []
+        st.session_state.analysis_state_v3 = None
+        st.session_state.history = []
     if "recent_queries" not in st.session_state:
         st.session_state.recent_queries = []
 
@@ -393,34 +405,16 @@ with ai_tab:
                 result = t(language, "groq_missing_short")
             else:
                 try:
-                    result = groq_answer(rows, prompt, st.session_state.model_history,
-                                         api_key, groq_model(), language)
-                    st.session_state.model_history = (
-                        st.session_state.model_history + [(prompt, result)]
+                    result, new_state = groq_answer(
+                        rows, prompt, st.session_state.model_history_v3,
+                        api_key, groq_model(), language,
+                        previous=st.session_state.get("analysis_state_v3"))
+                    st.session_state.analysis_state_v3 = new_state
+                    st.session_state.model_history_v3 = (
+                        st.session_state.model_history_v3 + [(prompt, result)]
                     )[-8:]
                 except GroqServiceError as exc:
                     result = groq_error_label(exc, language)
-                except TruncatedAnswer as exc:
-                    labels = {
-                        "pt": ("Resposta incompleta: o modelo atingiu o limite. Peça para continuar.",
-                               "O modelo atingiu o limite antes de gerar a resposta. Tente uma resposta mais compacta."),
-                        "en": ("Incomplete response: output limit reached. Ask to continue.",
-                               "Output limit reached before an answer was generated. Request a more compact answer."),
-                        "zh": ("回复未完成：达到输出限制。请要求继续。", "达到输出限制，尚未生成答案。请要求更简洁的回复。"),
-                        "tr": ("Yanıt eksik: çıktı sınırına ulaşıldı. Devam etmesini isteyin.",
-                               "Yanıt üretilmeden çıktı sınırına ulaşıldı. Daha kısa bir yanıt isteyin."),
-                    }
-                    partial_notice, empty_notice = labels.get(language, labels["en"])
-                    result = exc.partial or empty_notice
-                    notice = partial_notice if exc.partial else "MODEL-OUTPUT-TRUNCATED"
-                    if exc.completion_tokens is not None:
-                        notice += f" | completion_tokens={exc.completion_tokens}"
-                    if exc.reasoning_tokens is not None:
-                        notice += f" | reasoning_tokens={exc.reasoning_tokens}"
-                    if exc.partial:
-                        st.session_state.model_history = (
-                            st.session_state.model_history + [(prompt, exc.partial + "\n[INCOMPLETE RESPONSE]")]
-                        )[-8:]
                 except SheetChatError as exc:
                     result = f"AI: {exc}"
                 except (URLError, TimeoutError, ValueError, KeyError, IndexError, OSError, TypeError):
