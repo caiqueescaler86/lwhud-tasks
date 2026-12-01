@@ -15,13 +15,14 @@ from urllib.request import Request, urlopen
 import streamlit as st
 
 from core import (
-    MAX_QUESTION, UID_PATTERN, FIELDS, norm, sanitize_csv,
+    MAX_QUESTION, UID_PATTERN, FIELDS, NUMERIC_FIELDS, norm, sanitize_csv,
 )
 from i18n import LANGUAGES, t
 from sheet_chat import (build_messages, read_answer, SheetChatError, TruncatedAnswer,
                         build_payload, completion_budget)
 from sheet_tools import configure_tools, execute_response
 from partition_args import PartitionArgsError, run_with_partition_repair
+from groq_budget import GROQ_GATE, GateError, RateLimitError, build_tool_messages
 from ds_web import show_ds_intel
 from ds_web_i18n import ui as ds_ui
 from alliance_live import (AllianceReadError, normalize_members, normalize_alliances,
@@ -92,22 +93,27 @@ class GroqServiceError(Exception):
         super().__init__(f"Groq HTTP {self.status}: {self.code}")
 
 
-def groq_answer(rows, question, history, api_key, model, language, max_tokens=None, previous=None, allow_retry=None):
-    """Calculate with read-only tools; one quota-charged argument repair if needed."""
+def groq_answer(rows, question, history, api_key, model, language, max_tokens=None, previous=None, charge=None):
+    """Send compact schema hints; local tools retain every spreadsheet row."""
     budget = completion_budget(secret("GROQ_MAX_COMPLETION_TOKENS")) if max_tokens is None else max_tokens
     probe = max_tokens is not None and not rows
-    payload = build_payload(model, build_messages(rows, FIELDS, question, history, language),
-                            budget if probe else min(budget, 2048))
+    messages = (build_messages(rows, FIELDS, question, history, language) if probe else
+                build_tool_messages(rows, FIELDS, NUMERIC_FIELDS, question, history, language))
+    payload = build_payload(model, messages, budget if probe else min(budget, 1536))
     if probe:
-        return read_answer(request_groq(payload, api_key))
+        return read_answer(request_groq(payload, api_key, charge))
     configure_tools(payload, FIELDS, previous)
     return run_with_partition_repair(
-        payload, lambda current: request_groq(current, api_key),
+        payload, lambda current: request_groq(current, api_key, charge),
         lambda data: execute_response(data, rows, FIELDS, previous, language),
-        allow_retry)
+        lambda: charge is not None)
 
 
-def request_groq(payload, api_key):
+def request_groq(payload, api_key, charge=None):
+    return GROQ_GATE.run(lambda: _request_groq(payload, api_key), charge)
+
+
+def _request_groq(payload, api_key):
     request = Request(
         "https://api.groq.com/openai/v1/chat/completions",
         data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
@@ -144,8 +150,28 @@ def request_groq(payload, api_key):
             elif exc.code == 403:
                 error_code = "non_json_403"
             error_message = "Provider returned a non-JSON error response"
+        if exc.code == 429:
+            raise RateLimitError.from_response(exc.headers, error_message) from None
         raise GroqServiceError(exc.code, error_code, error_message) from None
     return data
+
+
+def groq_rate_label(error, language):
+    labels = {
+        "pt": ("Limite do Groq atingido (HTTP 429)", "Tente novamente em", "intervalo estimado"),
+        "en": ("Groq rate limit reached (HTTP 429)", "Retry in", "estimated interval"),
+        "zh": ("Groq 已达限额 (HTTP 429)", "重试间隔", "估计间隔"),
+        "tr": ("Groq hız sınırı aşıldı (HTTP 429)", "Yeniden deneme", "tahmini süre"),
+    }
+    title, retry, estimated = labels.get(language, labels["en"])
+    parts = [title, f"{retry}: {error.seconds}s", f"limit={error.scope}"]
+    if error.estimated:
+        parts.append(estimated)
+    if error.remaining_tokens is not None:
+        parts.append(f"remaining_tokens={error.remaining_tokens}")
+    if error.remaining_requests is not None:
+        parts.append(f"remaining_requests={error.remaining_requests}")
+    return " · ".join(parts)
 
 
 def groq_error_label(error: GroqServiceError, language: str) -> str:
@@ -285,6 +311,10 @@ with admin_column:
                         try:
                             groq_answer([], "Reply only OK.", [], secret("GROQ_API_KEY"), groq_model(), language, max_tokens=128)
                             st.success(t(language, "groq_ok"))
+                        except RateLimitError as exc:
+                            st.error(groq_rate_label(exc, language))
+                        except GateError as exc:
+                            st.error(str(exc))
                         except GroqServiceError as exc:
                             st.error(groq_error_label(exc, language))
                             if exc.message:
@@ -373,8 +403,8 @@ with rankings_tab:
 with compare_tab:
     show_comparison(st, rows, language, rival_alliances)
 
-def charge_model_retry():
-    """Count every extra API request against the same session and daily limits."""
+def charge_model_request():
+    """Count only network attempts, including a repaired request."""
     now = time.monotonic()
     recent = [at for at in st.session_state.recent_queries if now - at < 60]
     if len(recent) >= 8 or not shared.charge():
@@ -406,17 +436,9 @@ with ai_tab:
     )
     if prompt:
         notice = ""
-        current = time.monotonic()
-        st.session_state.recent_queries = [
-            time_at for time_at in st.session_state.recent_queries
-            if current - time_at < 60
-        ]
-        if len(st.session_state.recent_queries) >= 8 or not shared.charge():
-            result = t(language, "limit_msg")
-        elif blocked_query(prompt):
+        if blocked_query(prompt):
             result = t(language, "protected_msg")
         else:
-            st.session_state.recent_queries.append(current)
             api_key = secret("GROQ_API_KEY")
             if not api_key:
                 result = t(language, "groq_missing_short")
@@ -426,13 +448,17 @@ with ai_tab:
                         rows, prompt, st.session_state.model_history_v3,
                         api_key, groq_model(), language,
                         previous=st.session_state.get("analysis_state_v3"),
-                        allow_retry=charge_model_retry)
+                        charge=charge_model_request)
                     st.session_state.analysis_state_v3 = new_state
                     st.session_state.model_history_v3 = (
                         st.session_state.model_history_v3 + [(prompt, result)]
                     )[-8:]
                 except GroqServiceError as exc:
                     result = groq_error_label(exc, language)
+                except RateLimitError as exc:
+                    result = groq_rate_label(exc, language)
+                except GateError as exc:
+                    result = t(language, "limit_msg") if str(exc) == "GROQ-LOCAL-QUOTA" else f"AI: {exc}"
                 except (SheetChatError, PartitionArgsError) as exc:
                     result = f"AI: {exc}"
                 except (URLError, TimeoutError, ValueError, KeyError, IndexError, OSError, TypeError):

@@ -92,7 +92,7 @@ def run_with_partition_repair(payload, send, execute, allow_retry=None):
         revised['messages'] = [dict(m) for m in payload['messages']]
         revised['messages'][0]['content'] += (
             '\nYour previous partition tool arguments were rejected: ' + str(exc)
-            + ' Correct only the invalid arguments using the actual spreadsheet and latest user request. '
+            + ' Correct only the invalid arguments using the spreadsheet metadata and latest user request. '
             'Preserve the requested metric, group count, named leaders and selected population. '
             'Do not silently drop any constraint.'
         )
