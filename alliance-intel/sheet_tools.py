@@ -10,6 +10,7 @@ from collections import Counter
 
 from core import METRICS, number
 from sheet_chat import SheetChatError, sanitize_cell
+from partition_args import normalize_partition_args
 from team_chat import build_teams, render_teams, resolve_leaders
 
 MAX_ROWS = 2000
@@ -30,6 +31,10 @@ def configure_tools(payload, fields, previous):
         'For any division, allocation or balancing of rows, use partition_rows; do not '
         'generate the member list yourself. Choose metric, group count and leaders from '
         'the actual user request and CSV, with no preset names or metric. '
+        'groups is an integer; metric is the exact numeric metric key. '
+        'leaders is a list of actual names, one per group if requested. '
+        'Omit include_names (or use an empty list) to partition ALL rows; '
+        'provide a nonempty selection ONLY when the user explicitly requests a subset. '
         'For other quantitative questions use query_table, including follow-ups. '
         'Only use explain for clarification or qualitative discussion without a calculation. '
         'Never invent rows or use guessed totals. SQLite players columns: '
@@ -42,9 +47,12 @@ def configure_tools(payload, fields, previous):
                    tools=[
         tool('partition_rows', 'Partition every selected spreadsheet row exactly once into near-equal size groups, balancing the sum of a chosen numeric metric. Optional leaders are actual player names or unique aliases, one per group. The application computes and verifies the assignment.',
              {'groups': {'type':'integer','minimum':2,'maximum':12},
-              'metric': {'type':'string','enum':sorted(METRICS)},
-              'leaders': {'type':'array','items':{'type':'string'},'maxItems':12},
-              'include_names': {'type':'array','items':{'type':'string'},'maxItems':MAX_ROWS}},
+              'metric': {'type':'string','enum':sorted(METRICS),
+                         'description':'Numeric metric key matching the requested spreadsheet column.'},
+              'leaders': {'type':'array','items':{'type':'string'},'maxItems':12,
+                          'description':'Actual player names, one per group when requested; otherwise omit.'},
+              'include_names': {'type':'array','items':{'type':'string'},'maxItems':MAX_ROWS,
+                                'description':'Omit or empty for all players; nonempty only for an explicitly requested subset.'}},
              ['groups','metric']),
         tool('query_table', 'Run one read-only SQLite SELECT or WITH query over the current players table or the previous_groups snapshot. Use real columns and SQL aggregation, never guessed numeric literals. Return rows suitable for the requested result.',
              {'sql':{'type':'string','maxLength':4000}}, ['sql']),
@@ -55,20 +63,8 @@ def configure_tools(payload, fields, previous):
 
 
 def partition(rows, args, language):
-    if set(args) - {'groups','metric','leaders','include_names'}:
-        raise SheetChatError('PARTITION-INVALID-ARGUMENTS')
-    count, metric = args.get('groups'), args.get('metric')
-    leaders = args.get('leaders', [])
-    include = args.get('include_names')
-    if (type(count) is not int or not 2 <= count <= 12 or not isinstance(metric,str)
-            or metric not in METRICS or not isinstance(leaders,list)
-            or any(not isinstance(n,str) or not n.strip() for n in leaders)
-            or (leaders and len(leaders) != count)):
-        raise SheetChatError('PARTITION-INVALID-ARGUMENTS')
+    count, metric, leaders, include = normalize_partition_args(args, METRICS, MAX_ROWS)
     if include is not None:
-        if (not isinstance(include,list) or not include or len(include)>MAX_ROWS
-                or any(not isinstance(n,str) for n in include) or len(set(include))!=len(include)):
-            raise SheetChatError('PARTITION-INVALID-SELECTION')
         wanted = set(include)
         rows = [r for r in rows if r.get('Jogador') in wanted]
         if {r.get('Jogador') for r in rows} != wanted:

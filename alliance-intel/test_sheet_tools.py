@@ -34,6 +34,17 @@ class ToolTests(unittest.TestCase):
         self.assertIn('100/100',text)
         self.assertNotIn('invented',text)
 
+    def test_equivalent_model_arguments_preserve_all_players(self):
+        rows=fixture()
+        result,state=execute_response(call('partition_rows', {
+            'groups':'3', 'metric':'Kills', 'leaders':'QQ, Ricky e Zero', 'include_names':[]
+        }),rows,FIELDS,None,'pt')
+        self.assertEqual(state['metric'],'kills')
+        self.assertEqual(state['leaders'],['QQnotCal','RickyL168','ZΞRΩ'])
+        self.assertCountEqual([p['name'] for g in state['groups'] for p in g],
+                              [r['Jogador'] for r in rows])
+        self.assertIn('100/100',result)
+
     def test_followup_queries_saved_assignment(self):
         rows=fixture()
         _,state=execute_response(call('partition_rows',{'groups':3,'metric':'kills'}),rows,FIELDS,None,'pt')

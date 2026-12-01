@@ -21,6 +21,7 @@ from i18n import LANGUAGES, t
 from sheet_chat import (build_messages, read_answer, SheetChatError, TruncatedAnswer,
                         build_payload, completion_budget)
 from sheet_tools import configure_tools, execute_response
+from partition_args import PartitionArgsError, run_with_partition_repair
 from ds_web import show_ds_intel
 from ds_web_i18n import ui as ds_ui
 from alliance_live import (AllianceReadError, normalize_members, normalize_alliances,
@@ -91,14 +92,22 @@ class GroqServiceError(Exception):
         super().__init__(f"Groq HTTP {self.status}: {self.code}")
 
 
-def groq_answer(rows, question, history, api_key, model, language, max_tokens=None, previous=None):
-    """One model request; calculate with bounded read-only local tools."""
+def groq_answer(rows, question, history, api_key, model, language, max_tokens=None, previous=None, allow_retry=None):
+    """Calculate with read-only tools; one quota-charged argument repair if needed."""
     budget = completion_budget(secret("GROQ_MAX_COMPLETION_TOKENS")) if max_tokens is None else max_tokens
     probe = max_tokens is not None and not rows
     payload = build_payload(model, build_messages(rows, FIELDS, question, history, language),
                             budget if probe else min(budget, 2048))
-    if not probe:
-        configure_tools(payload, FIELDS, previous)
+    if probe:
+        return read_answer(request_groq(payload, api_key))
+    configure_tools(payload, FIELDS, previous)
+    return run_with_partition_repair(
+        payload, lambda current: request_groq(current, api_key),
+        lambda data: execute_response(data, rows, FIELDS, previous, language),
+        allow_retry)
+
+
+def request_groq(payload, api_key):
     request = Request(
         "https://api.groq.com/openai/v1/chat/completions",
         data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
@@ -136,9 +145,7 @@ def groq_answer(rows, question, history, api_key, model, language, max_tokens=No
                 error_code = "non_json_403"
             error_message = "Provider returned a non-JSON error response"
         raise GroqServiceError(exc.code, error_code, error_message) from None
-    if probe:
-        return read_answer(data)
-    return execute_response(data, rows, FIELDS, previous, language)
+    return data
 
 
 def groq_error_label(error: GroqServiceError, language: str) -> str:
@@ -366,6 +373,16 @@ with rankings_tab:
 with compare_tab:
     show_comparison(st, rows, language, rival_alliances)
 
+def charge_model_retry():
+    """Count every extra API request against the same session and daily limits."""
+    now = time.monotonic()
+    recent = [at for at in st.session_state.recent_queries if now - at < 60]
+    if len(recent) >= 8 or not shared.charge():
+        return False
+    st.session_state.recent_queries = recent + [now]
+    return True
+
+
 with ai_tab:
     if "history" not in st.session_state:
         st.session_state.history = []
@@ -408,14 +425,15 @@ with ai_tab:
                     result, new_state = groq_answer(
                         rows, prompt, st.session_state.model_history_v3,
                         api_key, groq_model(), language,
-                        previous=st.session_state.get("analysis_state_v3"))
+                        previous=st.session_state.get("analysis_state_v3"),
+                        allow_retry=charge_model_retry)
                     st.session_state.analysis_state_v3 = new_state
                     st.session_state.model_history_v3 = (
                         st.session_state.model_history_v3 + [(prompt, result)]
                     )[-8:]
                 except GroqServiceError as exc:
                     result = groq_error_label(exc, language)
-                except SheetChatError as exc:
+                except (SheetChatError, PartitionArgsError) as exc:
                     result = f"AI: {exc}"
                 except (URLError, TimeoutError, ValueError, KeyError, IndexError, OSError, TypeError):
                     result = "AI: MODEL-REQUEST-FAILED"
