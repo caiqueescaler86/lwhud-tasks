@@ -18,7 +18,8 @@ from core import (
     MAX_QUESTION, UID_PATTERN, FIELDS, norm, sanitize_csv,
 )
 from i18n import LANGUAGES, t
-from sheet_chat import build_messages, read_answer, SheetChatError
+from sheet_chat import (build_messages, read_answer, SheetChatError, TruncatedAnswer,
+                        build_payload, completion_budget)
 from ds_web import show_ds_intel
 from ds_web_i18n import ui as ds_ui
 from alliance_live import (AllianceReadError, normalize_members, normalize_alliances,
@@ -89,15 +90,10 @@ class GroqServiceError(Exception):
         super().__init__(f"Groq HTTP {self.status}: {self.code}")
 
 
-def groq_answer(rows, question, history, api_key, model, language, max_tokens=4096):
+def groq_answer(rows, question, history, api_key, model, language, max_tokens=None):
     """Send all sanitized spreadsheet rows and recent dialogue directly to Groq."""
-    payload = {
-        "model": model,
-        "messages": build_messages(rows, FIELDS, question, history, language),
-        "temperature": 0,
-        "max_completion_tokens": max_tokens,
-        "stream": False,
-    }
+    budget = completion_budget(secret("GROQ_MAX_COMPLETION_TOKENS")) if max_tokens is None else max_tokens
+    payload = build_payload(model, build_messages(rows, FIELDS, question, history, language), budget)
     request = Request(
         "https://api.groq.com/openai/v1/chat/completions",
         data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
@@ -404,6 +400,27 @@ with ai_tab:
                     )[-8:]
                 except GroqServiceError as exc:
                     result = groq_error_label(exc, language)
+                except TruncatedAnswer as exc:
+                    labels = {
+                        "pt": ("Resposta incompleta: o modelo atingiu o limite. Peça para continuar.",
+                               "O modelo atingiu o limite antes de gerar a resposta. Tente uma resposta mais compacta."),
+                        "en": ("Incomplete response: output limit reached. Ask to continue.",
+                               "Output limit reached before an answer was generated. Request a more compact answer."),
+                        "zh": ("回复未完成：达到输出限制。请要求继续。", "达到输出限制，尚未生成答案。请要求更简洁的回复。"),
+                        "tr": ("Yanıt eksik: çıktı sınırına ulaşıldı. Devam etmesini isteyin.",
+                               "Yanıt üretilmeden çıktı sınırına ulaşıldı. Daha kısa bir yanıt isteyin."),
+                    }
+                    partial_notice, empty_notice = labels.get(language, labels["en"])
+                    result = exc.partial or empty_notice
+                    notice = partial_notice if exc.partial else "MODEL-OUTPUT-TRUNCATED"
+                    if exc.completion_tokens is not None:
+                        notice += f" | completion_tokens={exc.completion_tokens}"
+                    if exc.reasoning_tokens is not None:
+                        notice += f" | reasoning_tokens={exc.reasoning_tokens}"
+                    if exc.partial:
+                        st.session_state.model_history = (
+                            st.session_state.model_history + [(prompt, exc.partial + "\n[INCOMPLETE RESPONSE]")]
+                        )[-8:]
                 except SheetChatError as exc:
                     result = f"AI: {exc}"
                 except (URLError, TimeoutError, ValueError, KeyError, IndexError, OSError, TypeError):
