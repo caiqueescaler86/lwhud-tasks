@@ -18,6 +18,7 @@ from core import (
     MAX_QUESTION, UID_PATTERN, career_label, evaluate, local_fallback_plan, norm, sanitize_csv,
 )
 from i18n import LANGUAGES, field_title, t
+from team_chat import handle_team_question
 from ds_web import show_ds_intel
 from ds_web_i18n import ui as ds_ui
 from alliance_live import (AllianceReadError, normalize_members, normalize_alliances,
@@ -227,6 +228,7 @@ def require_access_code(language: str):
         submitted = st.form_submit_button(t(language, "sign_in"))
     if submitted:
         if hmac.compare_digest(attempt, password):
+            st.session_state.pop("team_assignment", None)
             st.session_state.access_granted = True
             st.session_state.access_fingerprint = fingerprint
             st.session_state.access_failures = 0
@@ -248,6 +250,7 @@ with language_column:
 
 if st.session_state.get("previous_language") not in (None, language):
     st.session_state.history = []
+    st.session_state.pop("team_assignment", None)
 st.session_state.previous_language = language
 
 require_access_code(language)
@@ -325,6 +328,7 @@ with admin_column:
             st.session_state.access_granted = False
             st.session_state.access_fingerprint = ""
             st.session_state.history = []
+            st.session_state.pop("team_assignment", None)
             st.session_state.clear_admin_on_login = True
             for key in list(st.session_state):
                 if str(key).startswith("ds_"):
@@ -428,31 +432,38 @@ with ai_tab:
             result = t(language, "protected_msg")
         else:
             st.session_state.recent_queries.append(current)
-            local_plan = local_fallback_plan(prompt)
-            if (local_plan["operation"] == "teams" or
-                    (local_plan["operation"] == "list" and local_plan["filters"].get("cargo")) or
-                    (local_plan.get("show_career") and local_plan["operation"] != "unsupported")):
-                # Team assignments and officer lookups are deterministic, no API call.
-                result = evaluate(rows, local_plan, language=language)
-            elif not secret("GROQ_API_KEY"):
-                result = evaluate(rows, local_plan, language=language)
-                notice = t(language, "groq_missing_short")
+            team_reply = handle_team_question(
+                rows, prompt, st.session_state.get("team_assignment"), language)
+            if team_reply is not None:
+                result, assignment = team_reply
+                if assignment is not None:
+                    st.session_state.team_assignment = assignment
             else:
-                try:
-                    plan = groq_plan(prompt, secret("GROQ_API_KEY"), groq_model())
-                    result = evaluate(rows, plan, language=language)
-                except GroqServiceError as exc:
-                    notice = groq_error_label(exc, language)
-                    if local_plan["operation"] != "unsupported":
-                        result = evaluate(rows, local_plan, language=language)
-                        notice += " " + t(language, "groq_local_used")
-                    else:
-                        result = t(language, "groq_no_local")
-                except (URLError, TimeoutError, ValueError, KeyError, IndexError, OSError, TypeError):
-                    notice = t(language, "parse_error")
-                    result = (evaluate(rows, local_plan, language=language)
-                              if local_plan["operation"] != "unsupported"
-                              else t(language, "groq_no_local"))
+                local_plan = local_fallback_plan(prompt)
+                if (local_plan["operation"] == "teams" or
+                        (local_plan["operation"] == "list" and local_plan["filters"].get("cargo")) or
+                        (local_plan.get("show_career") and local_plan["operation"] != "unsupported")):
+                    # Team assignments and officer lookups are deterministic, no API call.
+                    result = evaluate(rows, local_plan, language=language)
+                elif not secret("GROQ_API_KEY"):
+                    result = evaluate(rows, local_plan, language=language)
+                    notice = t(language, "groq_missing_short")
+                else:
+                    try:
+                        plan = groq_plan(prompt, secret("GROQ_API_KEY"), groq_model())
+                        result = evaluate(rows, plan, language=language)
+                    except GroqServiceError as exc:
+                        notice = groq_error_label(exc, language)
+                        if local_plan["operation"] != "unsupported":
+                            result = evaluate(rows, local_plan, language=language)
+                            notice += " " + t(language, "groq_local_used")
+                        else:
+                            result = t(language, "groq_no_local")
+                    except (URLError, TimeoutError, ValueError, KeyError, IndexError, OSError, TypeError):
+                        notice = t(language, "parse_error")
+                        result = (evaluate(rows, local_plan, language=language)
+                                  if local_plan["operation"] != "unsupported"
+                                  else t(language, "groq_no_local"))
         st.session_state.history.append((prompt, result, notice))
         st.session_state.history = st.session_state.history[-8:]
         st.rerun()
