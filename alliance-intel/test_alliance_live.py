@@ -224,6 +224,22 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(g.attempts,1)
         self.assertIs(golden_reader(DSN),golden_reader(DSN))
 
+    def test_manual_golden_refresh_is_shared_and_rate_limited(self):
+        from golden_tasks_web import task_cutoff
+        doc = dict(golden_tasks_version=1, golden_tasks=[], golden_tasks_total=0,
+                   golden_task_cycle=task_cutoff(self.now).isoformat())
+        g = GoldenTasksReader(DSN, clock=lambda:self.mono, utc_now=lambda:self.now)
+        g._fetch = lambda: doc
+        g.read()
+        g.refresh()
+        self.assertEqual(g.attempts, 2)
+        for _ in range(10):
+            g.refresh()
+        self.assertEqual(g.attempts, 2)
+        self.advance(300)
+        g.refresh()
+        self.assertEqual(g.attempts, 3)
+
     def test_failure_retries_without_waiting_a_full_cache_period(self):
         self.reader.read()
         self.advance()

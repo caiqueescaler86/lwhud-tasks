@@ -268,7 +268,12 @@ if section == "Golden Tasks":
     else:
         try:
             golden_reader = golden_tasks_reader(dsn)
-            golden_snapshot = golden_reader.read()
+            refresh_labels = {'pt': 'Consultar nuvem agora', 'en': 'Refresh cloud data', 'zh': '刷新云端数据', 'tr': 'Bulut verilerini yenile'}
+            if st.button(refresh_labels.get(language, refresh_labels['en']), key='golden_cloud_refresh'):
+                golden_snapshot = golden_reader.refresh()
+            else:
+                golden_snapshot = golden_reader.read()
+            st.caption(f"Cloud: {golden_snapshot.get('golden_tasks_total', '?')} | Reads (UTC): {golden_reader.attempts}/48")
             show_golden_tasks(st, golden_snapshot, language,
                               stale=golden_reader.status == "stale",
                               reason=golden_reader.reason, synced_at=golden_reader.synced_at)

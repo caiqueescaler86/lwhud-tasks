@@ -278,6 +278,16 @@ class GoldenTasksReader(AllianceReader):
     def __init__(self,*args,**kwargs):
         super().__init__(*args,**kwargs)
         self._cycle = None
+        self._manual_after = 0.0
+
+    def refresh(self):
+        # Shared rate guard, even across different visitors.
+        with self.lock:
+            now = self.clock()
+            if now >= self._manual_after:
+                self._manual_after = now + 300
+                self.until = 0.0
+            return self.read()
 
     def read(self):
         from golden_tasks_web import task_cutoff
