@@ -32,6 +32,7 @@ from alliance_dashboard import (
     show_comparison,
 )
 from golden_tasks_web import label as golden_label, show_golden_tasks
+from s5_bases_web import labels as s5_labels, reader as s5_reader, show as show_s5_bases
 
 st.set_page_config(
     page_title="Alliance Intel", page_icon="🛡️",
@@ -251,9 +252,10 @@ st.session_state.previous_language = language
 
 require_access_code(language)
 section = st.radio(
-    ds_ui(language, "module"), ["Alliance Intel", "DS Intel", "Golden Tasks"],
+    ds_ui(language, "module"), ["Alliance Intel", "DS Intel", "Golden Tasks", "S5 Bases"],
     horizontal=True, key="portal_module",
-    format_func=lambda value: (golden_label(language, "module") if value == "Golden Tasks"
+    format_func=lambda value: (s5_labels(language)[0] if value == "S5 Bases"
+                               else golden_label(language, "module") if value == "Golden Tasks"
                                else ds_ui(language, "alliance_module" if value == "Alliance Intel"
                                           else "ds_module")),
 )
@@ -278,6 +280,21 @@ if section == "Golden Tasks":
                               reason=golden_reader.reason, synced_at=golden_reader.synced_at)
         except AllianceReadError as exc:
             st.warning(golden_label(language, "failure", code=exc.code))
+    st.stop()
+if section == "S5 Bases":
+    dsn = secret("DS_DATABASE_URL")
+    l = s5_labels(language)
+    if not dsn:
+        st.warning(l[18])
+    else:
+        try:
+            bases_reader = s5_reader(dsn)
+            snapshot = bases_reader.refresh() if st.button(l[15], key="s5_cloud_refresh") else bases_reader.read()
+            st.caption(f"Cloud: {len(snapshot['bases'])} | Reads (UTC): {bases_reader.attempts}/48")
+            show_s5_bases(st, snapshot, language,
+                          stale=bases_reader.status == "stale", synced_at=bases_reader.synced_at)
+        except AllianceReadError as exc:
+            st.warning(f"{l[14]} ({exc.code}). s5_bases_reader_setup.sql")
     st.stop()
 shared = store()
 
