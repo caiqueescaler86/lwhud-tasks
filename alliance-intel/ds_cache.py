@@ -1,6 +1,7 @@
 """Process-local shared read budget; no scheduled polling or database writes."""
 import copy
 import json
+import math
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -32,8 +33,16 @@ class SharedSnapshotCache:
         self.attempts = 0
         self.until = 0
         self.cached = None
+        self.last_success = None
         self.status = 'empty'
         self.code = 'DS-UNKNOWN'
+
+    def info(self):
+        """Display metadata only; never cause a database read."""
+        with self.lock:
+            return dict(last_success=self.last_success, status=self.status,
+                        attempts=self.attempts, max_reads=MAX_READS,
+                        next_seconds=max(0, math.ceil(self.until-self.clock())))
 
     def read(self, fetch, classify):
         with self.lock:
@@ -45,6 +54,7 @@ class SharedSnapshotCache:
             if self.week != week:
                 self.week = week
                 self.cached = None
+                self.last_success = None
                 self.until = 0
             if self.clock() < self.until:
                 if self.cached is not None:
@@ -67,8 +77,10 @@ class SharedSnapshotCache:
                 if week_cutoff(self.utc_now()) != week:
                     self.week = None
                     self.cached = None
+                    self.last_success = None
                     raise CacheUnavailable('DS-WEEK-CHANGED')
                 self.cached = copy.deepcopy(rows)
+                self.last_success = self.utc_now().astimezone(timezone.utc)
                 self.status = 'fresh'
                 self.code = ''
                 return copy.deepcopy(self.cached)

@@ -233,6 +233,8 @@ def show_ds_intel(language,secret):
         for k in list(st.session_state):
             if str(k).startswith('ds_'):del st.session_state[k]
         st.rerun()
+    # Clicking the button reruns this view through the shared cache, not around it.
+    st.button(L('refresh'),key='ds_refresh_snapshot')
     configured=False
     try:
         dsn=secret('DS_DATABASE_URL')
@@ -252,9 +254,16 @@ def show_ds_intel(language,secret):
             st.rerun()
         return
     st.caption(L('cache'))
-    if active_reader.cache.status=='stale':
+    metadata=active_reader.cache.info()
+    checked=metadata['last_success']
+    stamp=checked.astimezone(timezone(timedelta(hours=-3))).strftime('%d/%m/%Y %H:%M:%S BRT') if checked else '—'
+    st.caption(L('refresh_status',checked=stamp,seconds=metadata['next_seconds'],
+                 attempts=metadata['attempts'],limit=metadata['max_reads']))
+    if metadata['status']=='stale':
         st.warning(L('stale',reason=diagnostic_label(lang,active_reader.cache.code)))
-    if not rows:st.info(L('empty'));return
+    if not rows:
+        st.info(L('empty_stale' if metadata['status']=='stale' else 'empty'))
+        return
     def label(i):
         r=rows[i]['match'];opp=r.get('enemy') or {};own=r.get('own') or {}
         stamp=datetime.fromtimestamp(r['match']['start_ms']/1000,timezone(timedelta(hours=-3)))

@@ -37,6 +37,24 @@ LABELS = {
     "Yeniden dene (önbellek sınırları geçerli)",
     "重试连接（受缓存限制）"
   ],
+  "refresh": [
+    "Consultar novamente (respeita o cache)",
+    "Check again (cache limits apply)",
+    "Tekrar kontrol et (önbellek sınırları geçerli)",
+    "再次查询（受缓存限制）"
+  ],
+  "refresh_status": [
+    "Última consulta bem-sucedida: {checked} · Cache: {seconds}s · Leituras hoje (UTC): {attempts}/{limit}",
+    "Last successful query: {checked} · Cache: {seconds}s · Reads today (UTC): {attempts}/{limit}",
+    "Son başarılı sorgu: {checked} · Önbellek: {seconds} sn · Bugünkü okumalar (UTC): {attempts}/{limit}",
+    "最近成功查询：{checked} · 缓存：{seconds}秒 · 今日读取次数（UTC）：{attempts}/{limit}"
+  ],
+  "empty_stale": [
+    "A última consulta bem-sucedida estava vazia. Não foi possível confirmar se chegaram novos confrontos.",
+    "The last successful query was empty. New matches could not be verified.",
+    "Son başarılı sorgu boştu. Yeni maçlar doğrulanamadı.",
+    "上次成功查询无数据，暂时无法确认是否有新对阵。"
+  ],
   "cache": [
     "Dados da semana · cache compartilhado de 5 min · sem Groq",
     "Weekly data · shared 5-minute cache · no Groq",
@@ -50,10 +68,10 @@ LABELS = {
     "正在显示最近一次可用快照。更新已推迟：{reason}"
   ],
   "empty": [
-    "Nenhum confronto publicado nesta semana. Abra as telas do Desert Storm no HUD.",
-    "No matches published this week. Open the Desert Storm screens in the HUD.",
-    "Bu hafta yayımlanmış maç yok. HUD'da Çöl Fırtınası ekranlarını açın.",
-    "本周尚无已发布的对阵。请在HUD中打开沙漠风暴界面。"
+    "Nenhum confronto visível no banco para esta semana. No jogo, com o coletor do HUD ativo, abra as telas de escalação e confronto do Desert Storm.",
+    "No matches visible in the database for this week. With the HUD collector running, open the Desert Storm roster and matchup screens in the game.",
+    "Bu hafta veritabanında görünür maç yok. HUD toplayıcısı çalışırken oyunda Çöl Fırtınası kadro ve eşleşme ekranlarını açın.",
+    "数据库中本周暂无可见对阵。请保持HUD采集器运行，并在游戏中打开沙漠风暴阵容和对阵界面。"
   ],
   "match": [
     "Confronto",
